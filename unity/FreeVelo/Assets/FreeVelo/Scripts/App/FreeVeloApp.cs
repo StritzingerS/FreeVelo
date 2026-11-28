@@ -30,7 +30,11 @@ namespace FreeVelo.App
         /// at each start (before the render-shot tooling sets it again in AfterSceneLoad).
         /// </summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => CameraOverride = null;
+        private static void ResetStatics()
+        {
+            CameraOverride = null;
+            ShotRouteM = null;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -299,6 +303,9 @@ namespace FreeVelo.App
         /// <summary>Set by the render-shot tooling: where the game camera stands and looks instead of following the rider.</summary>
         public static (Vector3 Position, Vector3 Target)? CameraOverride;
 
+        /// <summary>Set by the render-shot tooling: the rider stands this far along the Alm round.</summary>
+        public static double? ShotRouteM;
+
         private System.Diagnostics.Stopwatch _startClock;
         private static volatile string BackgroundTimes = "";
 
@@ -306,9 +313,10 @@ namespace FreeVelo.App
         {
             float dt = Time.deltaTime;
             // The benchmark rolls the rider along the route by itself (no trainer, no ride).
-            bool bench = Benchmark.Running && _ride.State != RideState.Riding && Benchmark.CurrentRoute != null;
-            var route = bench ? Benchmark.CurrentRoute : _ride.Route;
-            double distance = bench ? Benchmark.DistanceM.Value : _ride.DistanceM;
+            bool shotRoute = ShotRouteM.HasValue && _ride.State != RideState.Riding;
+            bool bench = (Benchmark.Running && _ride.State != RideState.Riding && Benchmark.CurrentRoute != null) || shotRoute;
+            var route = shotRoute ? BuiltInRoutes.Get(BuiltInRoutes.AlmId) : bench ? Benchmark.CurrentRoute : _ride.Route;
+            double distance = shotRoute ? ShotRouteM.Value : bench ? Benchmark.DistanceM.Value : _ride.DistanceM;
             double speedMps = bench ? Benchmark.Speed : _ride.SpeedMps;
             var sample = bench ? route.Sample(distance) : _ride.Position;
             float heading = (float)sample.HeadingRad * Mathf.Rad2Deg;

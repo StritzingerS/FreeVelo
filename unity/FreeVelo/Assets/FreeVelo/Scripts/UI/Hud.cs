@@ -694,17 +694,19 @@ namespace FreeVelo.UI
                     ly += 24;
                 }
 
+                // A ride without a trainer through four stretches of the world, one perf line each (Benchmark); also in
+                // the editor, where there is no log file (the lines then go to the log shown here and the console).
+                if (Ui.Button(new Rect(log.xMax - 712, log.yMax - 50, 170, 40), L.Get("benchmark"), ButtonKind.Secondary, Icon.Bolt) && Benchmark.Instance != null)
+                {
+                    _showLog = false;
+                    Benchmark.Instance.Run();
+                }
+
                 string path = _ble.LogFilePath;
                 if (!string.IsNullOrEmpty(path))
                 {
                     // Android/data cannot be opened by other apps (Android 11+): share or copy the log from here.
                     GUI.Label(new Rect(log.x + 16, log.yMax - 28, log.width - 738, 20), System.IO.Path.GetFileName(path), Clip(Theme.With(Theme.Caption, Theme.Faint, 13)));
-                    // A ride without a trainer through four stretches of the world, one perf line each (Benchmark).
-                    if (Ui.Button(new Rect(log.xMax - 712, log.yMax - 50, 170, 40), L.Get("benchmark"), ButtonKind.Secondary, Icon.Bolt) && Benchmark.Instance != null)
-                    {
-                        _showLog = false;
-                        Benchmark.Instance.Run();
-                    }
 
                     // Copies the app messages (start-up times, performance lines, errors) as text: works on every phone,
                     // also where sharing or saving the file fails (it did on a OnePlus Nord 2).

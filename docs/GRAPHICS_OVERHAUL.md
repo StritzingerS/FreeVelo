@@ -440,6 +440,16 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    `MidBlockRadiusAtBias1` 1,950 m × lodBias); the bike is one mesh per moving part with a shared colour /
    metallic / smoothness palette (`Resources/FreeVeloLitPalette.mat`, 32 renderers → 6; renders before/after differ
    by 0.3 of 255 on average). Start view: 554 → 364 renderers.
+7. Tree impostors (owner's request, 26–28 Nov 2026): beyond `TreeDetailRadius` (130 m) trees are one upright quad
+   (`TreeImpostors`, `Shaders/FreeVeloImpostor.shader`) instead of their middle model. The full-detail tree is
+   rendered at run time, one variant per frame when first needed, from 8 sides into a 1024 × 256 atlas (albedo
+   DXT5/ETC2 with raised mipmap alpha, object-space normals DXT1/ETC; `FreeVeloImpostorBake.shader`), lit by sun
+   and sky in the shader, the two nearest views blended; no shadows (beyond the shadow distance). Edge colours and
+   normals are grown into the empty pixels (a light rim showed on the phone before). Forest climb: about 300k
+   fewer triangles. Render shots: `"almM": 1300` places the rider on the Alm round; empty files
+   `RenderShots/noimpostors` / `nosimplelit` / `impostors` (dump atlases) for comparisons. Known, older: on the
+   Alm round's first kilometre a dark stepped band shows on the hill ~300–500 m ahead (asphalt through the coarse
+   far ground, not the impostors or Simple Lit); to look at.
 Other practices noted, not done: thermal-aware quality, an HUD without IMGUI (decide after the next log's `hud`
 time), GPU Resident Drawer (needs Vulkan and Forward+). Note: the editor uses the "PC" quality level (lodBias 2),
 the phones "Mobile" (lodBias 1), so editor triangle counts are higher than on the phone.

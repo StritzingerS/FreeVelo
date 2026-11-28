@@ -148,6 +148,10 @@ namespace FreeVelo.World
             // Matte materials (everything but foliage, water and steel) use URP's cheaper Simple Lit shader: the
             // comparison renders of 25 Nov 2026 differed by 3–7/255 on average, the owner chose it.
             bool simple = !wind && smoothness < 0.5f;
+#if UNITY_EDITOR
+            // Comparison renders: an empty RenderShots/nosimplelit file keeps every material on Lit.
+            if (System.IO.File.Exists(System.IO.Path.Combine(System.IO.Directory.GetParent(Application.dataPath).FullName, "RenderShots", "nosimplelit"))) simple = false;
+#endif
             var template = wind ? (normal != null ? _templateWindNormal : _templateWind)
                 : simple ? (normal != null ? _templateSimpleNormal : _templateSimple)
                 : (normal != null ? _templateNormal : _template);
@@ -951,6 +955,13 @@ namespace FreeVelo.World
             // a little wider than the camera's, so turning does not show gaps before the next rebuild) are drawn, plus,
             // shadow only, those within the shadow distance behind or beside the view. Everything else is skipped
             // (before: every chunk within 380 m all round, and every model cast shadows to 300 m).
+            // One tree impostor baked per frame when wanted (a few ms each); the trees use their middle model until then.
+            if (_impostorWanted.Count > 0)
+            {
+                using (FreeVelo.App.PerfTimes.Measure("impostors")) BakeOneImpostor();
+                _lastInstanceUpdate = new Vector3(float.MaxValue, 0, 0);
+            }
+
             var forward = cam.transform.forward;
             float yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
             if ((eye - _lastInstanceUpdate).sqrMagnitude > 25f || Mathf.Abs(Mathf.DeltaAngle(yaw, _lastInstanceYaw)) > 6f)
@@ -1001,6 +1012,39 @@ namespace FreeVelo.World
             return n;
         }
 
+        private readonly HashSet<(SceneryKind, int)> _impostorReady = new HashSet<(SceneryKind, int)>();
+        private readonly HashSet<(SceneryKind, int)> _impostorWanted = new HashSet<(SceneryKind, int)>();
+
+        /// <summary>Total time spent baking impostors (for the render-shot breakdown).</summary>
+        public static double ImpostorBakeMs;
+
+        private void BakeOneImpostor()
+        {
+            (SceneryKind Kind, int Variant) key = default;
+            foreach (var k in _impostorWanted)
+            {
+                key = k;
+                break;
+            }
+
+            _impostorWanted.Remove(key);
+            if (_impostorReady.Contains(key)) return;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var (mesh, materials) = Model(key.Kind, key.Variant, 0);
+            if (mesh != null)
+            {
+                var (quad, material) = TreeImpostors.Bake(mesh, materials, $"{key.Kind} {key.Variant}");
+                _models[(key.Kind, key.Variant, 3)] = (quad, new[] { material });
+            }
+            else
+            {
+                _models[(key.Kind, key.Variant, 3)] = (null, null);
+            }
+
+            _impostorReady.Add(key);
+            ImpostorBakeMs += clock.Elapsed.TotalMilliseconds;
+        }
+
         private float _lastInstanceYaw;
         private readonly Plane[] _frustum = new Plane[6];
         private readonly Dictionary<(SceneryKind, int), (bool Baked, float Range)> _bakedInfo = new Dictionary<(SceneryKind, int), (bool, float)>();
@@ -1015,6 +1059,7 @@ namespace FreeVelo.World
             // Low quality: every switch to a simpler model comes sooner (see LiteDistance).
             float reach = FreeVelo.App.AppSettings.Lite ? LiteDistance : 1f;
             float detail2 = DetailRadius * reach * DetailRadius * reach;
+            bool impostors = TreeImpostors.Available;
             UpdateSceneryBlocks(eye);
             foreach (var chunk in _chunks)
             {
@@ -1041,7 +1086,21 @@ namespace FreeVelo.World
                     int lod = d2 >= detail2 ? 1
                         : baked && d2 < bakedReach * bakedReach ? 0
                         : 2;
-                    var mode = !inView ? ShadowCastingMode.ShadowsOnly : shadow && lod != 1 ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                    // Trees beyond their full-detail range: the impostor (level 3) once it is baked; no shadow there.
+                    if (impostors && d2 >= TreeDetailRadius * TreeDetailRadius && TreeImpostors.IsTree(item.Kind))
+                    {
+                        if (_impostorReady.Contains((item.Kind, item.Variant)))
+                        {
+                            if (!inView) continue;
+                            lod = 3;
+                        }
+                        else
+                        {
+                            _impostorWanted.Add((item.Kind, item.Variant));
+                        }
+                    }
+
+                    var mode = !inView ? ShadowCastingMode.ShadowsOnly : shadow && lod != 1 && lod != 3 ? ShadowCastingMode.On : ShadowCastingMode.Off;
                     var key = (item.Kind, item.Variant, lod, (int)mode);
                     if (!_instances.TryGetValue(key, out var list)) _instances[key] = list = new List<Matrix4x4>();
                     list.Add(chunk.Matrices[i]);

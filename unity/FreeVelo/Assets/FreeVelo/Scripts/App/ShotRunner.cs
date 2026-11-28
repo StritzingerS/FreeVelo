@@ -40,6 +40,12 @@ namespace FreeVelo.App
             /// <summary>0 seated, 1 standing, 2 sprinting; -1 = as the ride decides.</summary>
             public int stance = -1;
 
+            /// <summary>
+            /// 0 or more: the rider stands this many metres along the Alm round (forest climb, plateau) instead of at
+            /// the menu's spot; give a few seconds of <see cref="settle"/> so the mountain streams in.
+            /// </summary>
+            public float almM = -1;
+
             /// <summary>More than 1: a sequence of this many frames at <see cref="fps"/> (name_000.png, …) for a video.</summary>
             public int frames = 1;
 
@@ -116,6 +122,7 @@ namespace FreeVelo.App
             }
 
             FreeVeloApp.CameraOverride = null;
+            FreeVeloApp.ShotRouteM = null;
             RiderAvatar.ShotCrank = null;
             RiderAvatar.ShotLook = null;
             RiderAvatar.ShotStance = null;
@@ -149,6 +156,16 @@ namespace FreeVelo.App
                 RiderAvatar.ShotCrank = shot.crank >= 0 ? shot.crank : (float?)null;
                 RiderAvatar.ShotLook = shot.look != 0 ? shot.look : (float?)null;
                 RiderAvatar.ShotStance = shot.stance >= 0 ? shot.stance : (int?)null;
+                if (shot.almM >= 0)
+                {
+                    FreeVeloApp.ShotRouteM = shot.almM;
+                    for (int f = 0; f < 3; f++) yield return null; // the rider moves there first
+                }
+                else
+                {
+                    FreeVeloApp.ShotRouteM = null;
+                }
+
                 var shotPos = new Vector3(shot.pos[0], shot.pos[1], shot.pos[2]);
                 var shotTarget = new Vector3(shot.target[0], shot.target[1], shot.target[2]);
                 if (shot.rider)
