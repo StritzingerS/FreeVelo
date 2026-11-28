@@ -338,7 +338,10 @@ village.
   height (bobbing with the stroke looked like too much up and down to the owner); the spine pitches
   until the arms are as long as in the approved pose; the bike rocks ±6° (sprint ±9°) about the tyre contact line,
   away from the pushing leg, and pedals, hoods, feet and hands go with it. Render shots: `"stance": 0/1/2`.
-- Still to come: power-dependent amplitude of the seated motion.
+- Seated motion by power (28 Nov 2026): 0.5 × the approved rock when easy, 1 × at about 75 % of FTP, up to 1.5 ×
+  hard (`RiderSkin.Apply` effort, eased over about 2 s; render shots: `"effort": 1.2`). Hands in the drops when
+  sprinting were tried and left out (the hands kept the hoods' grip and did not wrap the bar); the hands stay on
+  the hoods.
 
 - No road-cycling mocap pack with seated, standing and sprint clips was found.
 - Licences: Mixamo files and Asset Store assets may not be committed to a public repository.

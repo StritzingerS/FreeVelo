@@ -142,7 +142,9 @@ namespace FreeVelo.World
                 float look = Mathf.Clamp(curvature * 12.5f * Mathf.Rad2Deg, -30f, 30f);
                 _look = dt > 0 ? Mathf.Lerp(_look, look, 1f - Mathf.Exp(-dt / 0.5f)) : look;
                 if (ShotLook.HasValue) _look = ShotLook.Value;
-                _skin.Apply(_pose, _stopped, _crankAngle, _pedalling, _look, _stand, _sprint, rock);
+                // The effort eases over about 2 s (power jumps from second to second).
+                _effort = dt > 0 ? Mathf.Lerp(_effort, intensity, 1f - Mathf.Exp(-dt / 2f)) : intensity;
+                _skin.Apply(_pose, _stopped, _crankAngle, _pedalling, _look, _stand, _sprint, rock, ShotEffort ?? _effort);
             }
         }
 
@@ -186,6 +188,11 @@ namespace FreeVelo.World
         /// <summary>Render-shot tooling: 0 seated, 1 standing, 2 sprinting for every rider.</summary>
         public static int? ShotStance;
 
+        /// <summary>Render-shot tooling: power relative to FTP for the seated rock (else from the ride).</summary>
+        public static float? ShotEffort;
+
+        private float _effort = 0.77f;
+
         /// <summary>Render-shot tooling: head turn (degrees, positive = right) for every rider.</summary>
         public static float? ShotLook;
 
@@ -198,6 +205,7 @@ namespace FreeVelo.World
             ShotCrank = null;
             ShotLook = null;
             ShotStance = null;
+            ShotEffort = null;
             _paletteMaterial = null;
             _paletteAlbedo = _paletteMetal = null;
             _paletteTried = false;

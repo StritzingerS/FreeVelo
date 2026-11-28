@@ -175,8 +175,9 @@ namespace FreeVelo.World
         /// <param name="stand">0–1: out of the saddle (hips up and forward over the bottom bracket).</param>
         /// <param name="sprint">0–1: sprinting (further forward and lower than climbing out of the saddle).</param>
         /// <param name="bikeRock">How the bike is rocked under the rider (pedals and hoods move with it).</param>
+        /// <param name="effort">Power relative to FTP: the seated rock grows with it (1 × the approved amount at about 75 %).</param>
         public void Apply(Dictionary<AvatarNode, NodePose> pose, float stopped, float crankDegrees = 0f, float pedalling = 0f, float lookDegrees = 0f,
-            float stand = 0f, float sprint = 0f, Quaternion? bikeRock = null)
+            float stand = 0f, float sprint = 0f, Quaternion? bikeRock = null, float effort = 0.77f)
         {
             var rock = bikeRock ?? Quaternion.identity;
             for (int i = 0; i < _bones.Length; i++)
@@ -202,6 +203,8 @@ namespace FreeVelo.World
             var balls = _balls;
             var wrists = _wrists;
             var hasFoot = _hasFoot;
+            // The hands stay on the hoods, also when sprinting (the drops were tried on 28 Nov 2026: the hands did not
+            // grip the bar in the hoods' pose; the owner kept the hoods).
             for (int s = 0; s < 2; s++)
             {
                 hasFoot[s] = false;
@@ -255,7 +258,10 @@ namespace FreeVelo.World
 
             // Pelvis rock with the pedal stroke, taken back up the spine (degrees; positive roll lifts the right).
             // Out of the saddle the hips swing more.
-            float m = Mathf.Clamp01(pedalling) * (1f - t);
+            // Seated, the rock grows with the effort: 0.5 × easy, 1 × at about 75 % of FTP (the approved look), up to
+            // 1.5 × hard; out of the saddle it is the stance's own swing.
+            float amount = Mathf.Lerp(Mathf.Clamp(0.5f + (0.65f * effort), 0.5f, 1.5f), 1f, Mathf.Clamp01(stand));
+            float m = Mathf.Clamp01(pedalling) * (1f - t) * amount;
             float push = Mathf.Sin(crankDegrees * Mathf.Deg2Rad); // +1: right leg pushing, -1: left leg
             float roll = -PelvisRollDeg * m * push * (1f + st);
             float yaw = -PelvisYawDeg * m * push * (1f + (1.5f * st));

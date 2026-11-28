@@ -49,6 +49,9 @@ namespace FreeVelo.App
             /// <summary>Hide renderers whose name or parent's name contains one of these (finding what draws something).</summary>
             public string[] hide;
 
+            /// <summary>0 or more: power relative to FTP for the riders' seated rock; -1 = from the ride.</summary>
+            public float effort = -1;
+
             /// <summary>More than 1: a sequence of this many frames at <see cref="fps"/> (name_000.png, …) for a video.</summary>
             public int frames = 1;
 
@@ -137,6 +140,7 @@ namespace FreeVelo.App
             RiderAvatar.ShotCrank = null;
             RiderAvatar.ShotLook = null;
             RiderAvatar.ShotStance = null;
+            RiderAvatar.ShotEffort = null;
             result.seconds = Time.realtimeSinceStartup - started;
             try
             {
@@ -194,6 +198,7 @@ namespace FreeVelo.App
                 RiderAvatar.ShotCrank = shot.crank >= 0 ? shot.crank : (float?)null;
                 RiderAvatar.ShotLook = shot.look != 0 ? shot.look : (float?)null;
                 RiderAvatar.ShotStance = shot.stance >= 0 ? shot.stance : (int?)null;
+                RiderAvatar.ShotEffort = shot.effort >= 0 ? shot.effort : (float?)null;
                 if (shot.almM >= 0)
                 {
                     FreeVeloApp.ShotRouteM = shot.almM;
