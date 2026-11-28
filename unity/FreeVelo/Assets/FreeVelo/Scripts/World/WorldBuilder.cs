@@ -654,8 +654,32 @@ namespace FreeVelo.World
                 }
             }
 
-            foreach (var (field, mountain) in all)
+            // The heights of every grid point on all cores (the mountain's ground is costly to ask; with the 123 mountain
+            // fields this step went from about 20 to 130 ms of the start on a PC).
+            const float cell = 6f;
+            var heights = new float[all.Count][];
+            var terrain = _terrain;
+            System.Threading.Tasks.Parallel.For(0, all.Count, k =>
             {
+                var f = all[k].Field;
+                int nu = Mathf.CeilToInt((float)(f.HalfLength * 2) / cell), nv = Mathf.CeilToInt((float)(f.HalfWidth * 2) / cell);
+                var h = new float[(nu + 1) * (nv + 1)];
+                for (int j = 0; j <= nv; j++)
+                {
+                    for (int i = 0; i <= nu; i++)
+                    {
+                        double u = -f.HalfLength + (f.HalfLength * 2 * i / nu), v = -f.HalfWidth + (f.HalfWidth * 2 * j / nv);
+                        var (x, z) = f.Point(u, v);
+                        h[(j * (nu + 1)) + i] = (float)terrain.Height(x, z) + 0.07f;
+                    }
+                }
+
+                heights[k] = h;
+            });
+
+            for (int k = 0; k < all.Count; k++)
+            {
+                var (field, mountain) = all[k];
                 if (!textures.TryGetValue(field.Crop, out var material))
                 {
                     var (c, _) = WorldMaterials.All[field.Crop];
@@ -666,7 +690,6 @@ namespace FreeVelo.World
                 var vertices = new List<Vector3>();
                 var uvs = new List<Vector2>();
                 var triangles = new List<int>();
-                const float cell = 6f;
                 int nu = Mathf.CeilToInt((float)(field.HalfLength * 2) / cell), nv = Mathf.CeilToInt((float)(field.HalfWidth * 2) / cell);
                 for (int j = 0; j <= nv; j++)
                 {
@@ -674,7 +697,7 @@ namespace FreeVelo.World
                     {
                         double u = -field.HalfLength + (field.HalfLength * 2 * i / nu), v = -field.HalfWidth + (field.HalfWidth * 2 * j / nv);
                         var (x, z) = field.Point(u, v);
-                        vertices.Add(new Vector3((float)x, (float)_terrain.Height(x, z) + 0.07f, (float)z));
+                        vertices.Add(new Vector3((float)x, heights[k][(j * (nu + 1)) + i], (float)z));
                         uvs.Add(new Vector2((float)u / 40f, (float)v / 6f));
                     }
                 }
