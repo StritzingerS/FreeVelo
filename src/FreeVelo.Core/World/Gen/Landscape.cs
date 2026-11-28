@@ -154,12 +154,12 @@ namespace FreeVelo.Core.World.Gen
             _itemsByChunk.TryGetValue(Key(chunkX, chunkZ), out var list) ? list : (IReadOnlyList<SceneryItem>)Array.Empty<SceneryItem>();
 
         /// <summary>The field at a point, or null.</summary>
-        public FieldPatch? FieldAt(double x, double z)
+        public FieldPatch? FieldAt(double x, double z, double inset = 0)
         {
             if (!_fieldsByChunk.TryGetValue(Key((int)Math.Floor(x / IndexCell), (int)Math.Floor(z / IndexCell)), out var list)) return null;
             foreach (var f in list)
             {
-                if (f.Contains(x, z)) return f;
+                if (f.Contains(x, z, -inset)) return f;
             }
 
             return null;

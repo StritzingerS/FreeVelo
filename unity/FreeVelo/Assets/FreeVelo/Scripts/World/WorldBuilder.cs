@@ -632,10 +632,29 @@ namespace FreeVelo.World
 
         // ------------------------------------------------------------------ fields
 
+        /// <summary>
+        /// Fields outside the home grid are drawn as patches only this close (at lodBias 1): their ground there is the
+        /// detailed mountain tile, farther away it is a coarse far tile the patch would float over or sink into; the
+        /// far ground carries the crop colour itself.
+        /// </summary>
+        private const float MountainFieldRange = 450f;
+
         private void BuildFields(SceneryLayout layout)
         {
             var textures = new Dictionary<WorldMaterial, Material>();
-            foreach (var field in layout.Fields)
+            // The home grid's fields (the layout), and the ones on the mountain tiles: before 28 Nov 2026 those were
+            // only the ground cells' colour, a stepped patch (123 of 146 fields).
+            var all = new List<(FieldPatch Field, bool Mountain)>();
+            foreach (var field in layout.Fields) all.Add((field, false));
+            if (_terrain.Landscape != null)
+            {
+                foreach (var field in _terrain.Landscape.Fields)
+                {
+                    if (!_terrain.InGrid(field.Cx, field.Cz)) all.Add((field, true));
+                }
+            }
+
+            foreach (var (field, mountain) in all)
             {
                 if (!textures.TryGetValue(field.Crop, out var material))
                 {
@@ -683,11 +702,42 @@ namespace FreeVelo.World
                 }
 
                 mesh.RecalculateBounds();
-                AddRenderer(_root.transform, "Field", mesh, material, false);
+                var renderer = AddRenderer(_root.transform, "Field", mesh, material, false);
+                if (mountain)
+                {
+                    var group = renderer.gameObject.AddComponent<LODGroup>();
+                    float size = Mathf.Max(mesh.bounds.size.x, mesh.bounds.size.z);
+                    group.SetLODs(new[] { new LOD(size / (2f * MountainFieldRange * Mathf.Tan(30f * Mathf.Deg2Rad)), new Renderer[] { renderer }) });
+                    group.RecalculateBounds();
+                }
             }
         }
 
         // ------------------------------------------------------------------ scenery
+
+        /// <summary>
+        /// How much scenery stands round a point (for the benchmark's stretches): the items of the known chunks within
+        /// <paramref name="radius"/>, and where the mountain's are not streamed in yet its forest density (0–1 over
+        /// nine points, as about 400 trees at full forest).
+        /// </summary>
+        internal float SceneryDensity(float x, float z, float radius)
+        {
+            int known = ItemsNear(x, z, radius);
+            if (known >= 0 || _terrain?.Mountain == null || _terrain.InGrid(x, z)) return Mathf.Max(0, known);
+            var m = _terrain.Mountain;
+            int seed = Map.Seed + 7;
+            double forest = 0;
+            for (int i = -1; i <= 1; i++)
+            {
+                for (int j = -1; j <= 1; j++)
+                {
+                    double px = x + (i * radius * 0.6f), pz = z + (j * radius * 0.6f);
+                    if (m.Contains(px, pz)) forest += MountainLook.Forest(m, px, pz, _terrain.Height(px, pz), seed);
+                }
+            }
+
+            return (float)(forest / 9 * 400);
+        }
 
         /// <summary>
         /// Scenery items (houses, trees, fences, …) within <paramref name="radius"/> of a point (for the benchmark); -1

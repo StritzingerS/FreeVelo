@@ -342,7 +342,7 @@ village.
 
 - No road-cycling mocap pack with seated, standing and sprint clips was found.
 - Licences: Mixamo files and Asset Store assets may not be committed to a public repository.
-  **Check:** `.gitignore` does not exclude `Resources/FreeVeloBicycle` (the local Asset Store bike).
+  Checked 28 Nov 2026: a local Asset Store bike goes to `Assets/FreeVeloLocal/` (ignored); none is in the repository.
 - 20 riders in a group do not need baked vertex animation: one skinned renderer per rider, about 25–35 bones at
   LOD0, about 15 at LOD1, the C# pose solver without an Animator, distant riders at half rate *(estimate)*.
 - Verification without watching: unit tests on `Pose()` (foot-to-pedal distance, knee angle range), turntable
@@ -455,6 +455,12 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    `RenderShots/noimpostors` / `nosimplelit` / `impostors` (dump atlases) for comparisons. Known, older: on the
    Alm round's first kilometre a dark stepped band shows on the hill ~300–500 m ahead (asphalt through the coarse
    far ground, not the impostors or Simple Lit); to look at.
+8. 28 Nov 2026: grass instance lists are rebuilt only after 0.4 m or 4° of camera change (selected with a view 12°
+   wider) and the fading tufts reuse a prepared matrix (grass CPU 1.3–1.5 → 0.8–1.0 ms a frame in the editor);
+   HUD styles are made once per variant (`Theme.With`); mountain streaming without LINQ.
+   Look fixes: the dark stepped band beside the Alm road was rock cover on the road's cutting (no rock on road banks
+   below the treeline now, `MountainLook.Ground`); the 123 fields outside the home grid are drawn as patches
+   (within 450 m) instead of only stepped ground cells.
 Other practices noted, not done: thermal-aware quality, an HUD without IMGUI (decide after the next log's `hud`
 time), GPU Resident Drawer (needs Vulkan and Forward+). Note: the editor uses the "PC" quality level (lodBias 2),
 the phones "Mobile" (lodBias 1), so editor triangle counts are higher than on the phone.
@@ -600,7 +606,9 @@ Still only measurable on the phone: frame rate, heat and battery.
 - ~~Which AI generator~~: Tripo (decided 18 November 2026, section 3a).
 - ~~Houses: C# generator or Blender script~~: Tripo with its own texture (decided 18 November 2026).
 - Whether the Remote Control folder sharing works on the owner's PC.
-- The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository.
+- ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no
+  Asset Store bike is installed or was ever committed (git history); the game's bike is the generated one.
+  `FreeVelo → Use selected prefab as bicycle` would put one into `Assets/FreeVeloLocal/` (ignored by `.gitignore`).
 - ~~TODO: replace the Alpine house properly~~ - done 19 Nov 2026 with the 2D-first workflow (section 3b, 8): front
   render of candidate B -> four views -> funnels, gable lantern and the corner flower boxes removed with
   edit-multiview -> multiview-to-model; approved by the owner. The check leaves only 2 open edges and 1 inside-out

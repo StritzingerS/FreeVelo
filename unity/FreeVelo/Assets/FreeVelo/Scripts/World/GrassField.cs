@@ -37,6 +37,9 @@ namespace FreeVelo.World
             public Tuft[] Tufts;
             public Matrix4x4[][] Groups;
             public Vector3 Centre;
+
+            /// <summary>Cards: each tuft's full-size matrix (same order as <see cref="Tufts"/>); the fade only scales it.</summary>
+            public Matrix4x4[] Full;
         }
 
         /// <summary>
@@ -171,10 +174,14 @@ namespace FreeVelo.World
             if (!CardsOnly || tufts.Length == 0) return piece;
             var groups = new List<Matrix4x4>[9];
             for (int g = 0; g < 9; g++) groups[g] = new List<Matrix4x4>();
-            foreach (var t in tufts)
+            piece.Full = new Matrix4x4[tufts.Length];
+            for (int i = 0; i < tufts.Length; i++)
             {
+                var t = tufts[i];
                 float s = t.Scale * CardScale;
-                groups[(t.Kind * 3) + t.Colour].Add(Matrix4x4.TRS(t.Position, Quaternion.Euler(0f, t.Yaw, 0f), new Vector3(s, s, s)));
+                var m = Matrix4x4.TRS(t.Position, Quaternion.Euler(0f, t.Yaw, 0f), new Vector3(s, s, s));
+                piece.Full[i] = m;
+                groups[(t.Kind * 3) + t.Colour].Add(m);
             }
 
             piece.Groups = new Matrix4x4[9][];
@@ -185,10 +192,35 @@ namespace FreeVelo.World
         /// <summary>Cards are drawn a little bigger than the 3D tufts, for the same bulk.</summary>
         private const float CardScale = 1.15f;
 
+        private Vector3 _lastSelect = new Vector3(float.MaxValue, 0, 0);
+        private float _lastSelectYaw, _lastSelectPitch;
+        private int _piecesAtSelect = -1;
+
         private void Draw(Camera cam, Vector3 eye, float radius)
         {
+            // The instance lists are rebuilt only when the camera moved 0.4 m or turned 4°, or pieces were added (before:
+            // every frame, with a matrix per fading tuft); selected with a view 12° wider, so turning shows no gap.
+            var forward = cam.transform.forward;
+            float yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, pitch = Mathf.Asin(Mathf.Clamp(forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            bool reselect = (eye - _lastSelect).sqrMagnitude > 0.16f || Mathf.Abs(Mathf.DeltaAngle(yaw, _lastSelectYaw)) > 4f
+                || Mathf.Abs(pitch - _lastSelectPitch) > 4f || _pieces.Count != _piecesAtSelect;
+            if (reselect)
+            {
+                _lastSelect = eye;
+                _lastSelectYaw = yaw;
+                _lastSelectPitch = pitch;
+                _piecesAtSelect = _pieces.Count;
+                Select(cam, eye, radius);
+            }
+
+            Submit();
+        }
+
+        private void Select(Camera cam, Vector3 eye, float radius)
+        {
             foreach (var list in _lists) list.Clear();
-            GeometryUtility.CalculateFrustumPlanes(cam, _planes);
+            var wide = Matrix4x4.Perspective(Mathf.Min(170f, cam.fieldOfView + 12f), cam.aspect, cam.nearClipPlane, radius + 30f);
+            GeometryUtility.CalculateFrustumPlanes(wide * cam.worldToCameraMatrix, _planes);
             float fadeStart = radius * 0.7f;
             float detail = DetailRadius, card = CardRadius;
             foreach (var pair in _pieces)
@@ -208,13 +240,32 @@ namespace FreeVelo.World
                     continue;
                 }
 
-                foreach (var t in tufts)
+                for (int ti = 0; ti < tufts.Length; ti++)
                 {
+                    var t = tufts[ti];
                     float dx = t.Position.x - eye.x, dz = t.Position.z - eye.z;
-                    float d = Mathf.Sqrt((dx * dx) + (dz * dz));
+                    float d2 = (dx * dx) + (dz * dz);
                     // Thin out and shrink towards the edge (the far ones go first, in an order fixed per tuft).
                     float limit = Mathf.Lerp(fadeStart, radius, t.Rank);
-                    if (d > limit) continue;
+                    if (d2 > limit * limit) continue;
+                    if (CardsOnly && piece.Full != null)
+                    {
+                        // Cards: the prepared matrix, scaled only within the last 6 m (no square root or turn before).
+                        var m = piece.Full[ti];
+                        float inner = limit - 6f;
+                        if (inner > 0 && d2 > inner * inner)
+                        {
+                            float f = Mathf.Max(0.05f, 1f - Mathf.SmoothStep(0f, 1f, (Mathf.Sqrt(d2) - inner) / 6f));
+                            m.m00 *= f; m.m10 *= f; m.m20 *= f;
+                            m.m01 *= f; m.m11 *= f; m.m21 *= f;
+                            m.m02 *= f; m.m12 *= f; m.m22 *= f;
+                        }
+
+                        _lists[18 + (t.Kind * 3) + t.Colour].Add(m);
+                        continue;
+                    }
+
+                    float d = Mathf.Sqrt(d2);
                     float fade = 1f - Mathf.SmoothStep(0f, 1f, (d - (limit - 6f)) / 6f);
                     float s = t.Scale * Mathf.Max(0.05f, fade);
                     int level = CardsOnly || d > card ? 2 : d > detail ? 1 : 0;
@@ -230,10 +281,14 @@ namespace FreeVelo.World
                 }
             }
 
-            Drawn = 0;
-            DrawnTriangles = 0;
             Computed = 0;
             foreach (var p in _pieces.Values) Computed += p.Tufts.Length;
+        }
+
+        private void Submit()
+        {
+            Drawn = 0;
+            DrawnTriangles = 0;
             for (int i = 0; i < _lists.Length; i++)
             {
                 var list = _lists[i];

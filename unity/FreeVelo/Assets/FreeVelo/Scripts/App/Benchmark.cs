@@ -133,7 +133,7 @@ namespace FreeVelo.App
                 var end = route.Sample(d + run);
                 var start = route.Sample(d);
                 double climb = (end.Y - start.Y) / run;
-                samples.Add((d, _world.ItemsNear((float)p.X, (float)p.Z, 150f), (float)p.Y, climb));
+                samples.Add((d, Mathf.RoundToInt(_world.SceneryDensity((float)p.X, (float)p.Z, 150f)), (float)p.Y, climb));
             }
 
             if (samples.Count == 0) return;
@@ -167,11 +167,11 @@ namespace FreeVelo.App
                 _stretches.Add((name, key, at));
             }
 
-            // Items -1: not known there (mountain chunks are streamed in later), never "dense" or "open".
+            // Scenery: the known items, or the forest density where the mountain is not streamed in yet.
             Take("dense", "bench_dense", s => s.Items);
             Take("climb", "bench_climb", s => s.Climb);
             Take("high view", "bench_view", s => s.Y);
-            Take("open", "bench_open", s => s.Items < 0 ? double.MinValue / 2 : -s.Items);
+            Take("open", "bench_open", s => -s.Items);
         }
     }
 }

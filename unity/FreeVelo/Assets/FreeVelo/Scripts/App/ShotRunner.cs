@@ -46,6 +46,9 @@ namespace FreeVelo.App
             /// </summary>
             public float almM = -1;
 
+            /// <summary>Hide renderers whose name or parent's name contains one of these (finding what draws something).</summary>
+            public string[] hide;
+
             /// <summary>More than 1: a sequence of this many frames at <see cref="fps"/> (name_000.png, …) for a video.</summary>
             public int frames = 1;
 
@@ -235,6 +238,25 @@ namespace FreeVelo.App
 
                 if (shot.settle > 0) yield return new WaitForSecondsRealtime(shot.settle);
 
+                // Finding what draws something: renderers whose object or parent name contains one of these are hidden
+                // for this shot (and shown again after it).
+                var hidden = new List<Renderer>();
+                if (shot.hide != null && shot.hide.Length > 0)
+                {
+                    foreach (var r in FindObjectsByType<Renderer>(FindObjectsInactive.Exclude))
+                    {
+                        if (!r.enabled) continue;
+                        string names = r.name + "/" + (r.transform.parent != null ? r.transform.parent.name : "");
+                        foreach (string part in shot.hide)
+                        {
+                            if (string.IsNullOrEmpty(part) || names.IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            r.enabled = false;
+                            hidden.Add(r);
+                            break;
+                        }
+                    }
+                }
+
                 // This frame is rendered into the texture (the HUD is drawn to the screen, so it stays out). A sequence
                 // runs the game clock at a fixed step, so the video plays at real speed however long a frame takes.
                 cam.targetTexture = rt;
@@ -265,6 +287,11 @@ namespace FreeVelo.App
                 Time.captureDeltaTime = 0f;
                 cam.targetTexture = null;
                 cam.fieldOfView = oldFov;
+                foreach (var r in hidden)
+                {
+                    if (r != null) r.enabled = true;
+                }
+
                 if (error != null) result.errors.Add(error);
             }
 

@@ -87,6 +87,15 @@ namespace FreeVelo.World
                 Mat(Color.white, TextureFactory.Rows(Crop(WorldMaterial.Crop)), 0f),   // green crop
                 Mat(Color.white, TextureFactory.Rows(Crop(WorldMaterial.Plowed)), 0f), // ploughed
             };
+#if UNITY_EDITOR
+            // Finding a cover: an empty RenderShots/covercolors file paints each kind in a signal colour (grass green,
+            // forest blue, meadow yellow, rock red, snow white, wheat orange, crop cyan, ploughed magenta).
+            if (System.IO.File.Exists(System.IO.Path.Combine(System.IO.Directory.GetParent(Application.dataPath).FullName, "RenderShots", "covercolors")))
+            {
+                var signal = new[] { Color.green, Color.blue, Color.yellow, Color.red, Color.white, new Color(1f, 0.5f, 0f), Color.cyan, Color.magenta };
+                for (int i = 0; i < _coverMaterials.Length && i < signal.Length; i++) _coverMaterials[i] = Mat(signal[i], null, 0f);
+            }
+#endif
 
             // Far tiles over the whole mountain area (not over the home grid): computed in the background while the
             // world loads (ComputeFarTiles); only the meshes are made here.
@@ -916,6 +925,7 @@ namespace FreeVelo.World
                     // Keep the triangles below the roads: a corner next to a road may not be higher than the road
                     // (the 8 m version has bigger triangles, so it reaches further).
                     var coarse = (float[])heights.Clone();
+                    var natural = (float[])heights.Clone(); // the ground's own slope picks the cover, not the lowering
                     for (int j = 0; j < n; j++)
                     {
                         for (int i = 0; i < n; i++)
@@ -932,8 +942,10 @@ namespace FreeVelo.World
                     {
                         for (int i = 0; i < cells; i++)
                         {
-                            float h00 = heights[((j + 1) * n) + i + 1], h11 = heights[((j + 2) * n) + i + 2];
-                            float h10 = heights[((j + 1) * n) + i + 2], h01 = heights[((j + 2) * n) + i + 1];
+                            // From the unlowered heights: the lowering under the roads made the cells next to a road look
+                            // steep, so they turned to rock – a dark stepped band on the Alm round (28 Nov 2026).
+                            float h00 = natural[((j + 1) * n) + i + 1], h11 = natural[((j + 2) * n) + i + 2];
+                            float h10 = natural[((j + 1) * n) + i + 2], h01 = natural[((j + 2) * n) + i + 1];
                             float slope = Mathf.Sqrt(((h10 - h00) * (h10 - h00)) + ((h01 - h00) * (h01 - h00))) / cell;
                             cover[(j * cells) + i] = MountainLook.Ground(m, x0 + ((i + 0.5f) * cell), z0 + ((j + 0.5f) * cell), (h00 + h11) / 2, slope, seed, distant: false, terrain.Landscape);
                         }

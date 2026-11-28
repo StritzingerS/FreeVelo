@@ -51,15 +51,21 @@ namespace FreeVelo.Core.World.Gen
         /// <summary>Ground cover at a point. <paramref name="slope"/> = rise per metre.</summary>
         public static GroundKind Ground(MountainTerrain m, double x, double z, double h, double slope, int seed, bool distant, Landscape? landscape = null)
         {
-            var field = landscape?.FieldAt(x, z);
+            // Fields are drawn as draped patches (the app); the ground under them takes the crop only well inside, so
+            // no cell-sized steps show beyond the patch's edge (they did on the Alm round as a dark zigzag, 28 Nov
+            // 2026). Distant cells are bigger.
+            var field = landscape?.FieldAt(x, z, distant ? 16 : 3);
             if (field != null) return field.Crop == WorldMaterial.Wheat ? GroundKind.Wheat : field.Crop == WorldMaterial.Plowed ? GroundKind.Plowed : GroundKind.Crop;
             double wobble = 35 * Noise.Fractal(x / 120, z / 120, seed + 41, 2);
             // Snow on the peaks above the pass, and a few patches just below it (summer)
             bool peak = h > m.Summit + SnowAboveSummit + wobble;
             bool patch = h > m.Summit - 120 && Noise.Fractal(x / 70, z / 70, seed + 47, 2) > 0.45;
             if ((peak || patch) && slope < 0.85) return GroundKind.Snow;
-            if (slope > 0.95 + (0.15 * Noise.Value(x / 60, z / 60, seed + 43))) return GroundKind.Rock;
             double treeline = Treeline(m) + wobble;
+            // Steep ground turns to rock – but not a road's cutting or embankment below the treeline: that is the road
+            // cut into a green slope, and as rock it showed as a dark stepped band beside the Alm road (28 Nov 2026).
+            bool roadBank = h < treeline && m.RoadDistance(x, z) < 30;
+            if (!roadBank && slope > 0.95 + (0.15 * Noise.Value(x / 60, z / 60, seed + 43))) return GroundKind.Rock;
             if (h > treeline + 220 && slope > 0.55) return GroundKind.Rock;
             if (h > treeline) return GroundKind.Meadow;
             if (distant && Forest(m, x, z, h, seed) > 0.45 && m.RoadDistance(x, z) > 25) return GroundKind.Forest;
