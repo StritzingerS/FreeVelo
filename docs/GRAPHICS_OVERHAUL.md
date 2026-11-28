@@ -454,7 +454,9 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    DXT5/ETC2 with raised mipmap alpha, object-space normals DXT1/ETC; `FreeVeloImpostorBake.shader`), lit by sun
    and sky in the shader, the two nearest views blended; no shadows (beyond the shadow distance). Edge colours and
    normals are grown into the empty pixels (a light rim showed on the phone before). Forest climb: about 300k
-   fewer triangles. Since 28 Nov also beyond 380 m (owner's request): the far scenery meshes of chunks and 400 m
+   fewer triangles. On low the full-detail range is 90 m (owner, 28 Nov 2026, after the OnePlus needed 33–36 ms
+   of GPU time in the forest at km 1.1: half the scenery triangles there, no visible difference); high keeps 130 m.
+   Since 28 Nov also beyond 380 m (owner's request): the far scenery meshes of chunks and 400 m
    blocks get a second submesh with one quad per tree (foot in the position, corner / layer + turn / frame UV in
    UV0–2, `Shaders/FreeVeloImpostorFar.shader`), all variants in one texture array at half resolution (from the
    baked atlases' second mipmap on, `TreeImpostors.FillFarLayer`, up to 32 variants); no more cone-shaped far

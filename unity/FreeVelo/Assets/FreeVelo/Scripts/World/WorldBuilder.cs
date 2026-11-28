@@ -1377,7 +1377,7 @@ namespace FreeVelo.World
             float reach = FreeVelo.App.AppSettings.Lite ? LiteDistance : 1f;
             float detail2 = DetailRadius * reach * DetailRadius * reach;
             bool impostors = TreeImpostors.Available;
-            float treeFull = ShotTreeDetail ?? TreeDetailRadius; // trees in full detail up to here, impostors beyond
+            float treeFull = ShotTreeDetail ?? (FreeVelo.App.AppSettings.Lite ? LiteTreeDetailRadius : TreeDetailRadius); // full detail up to here, impostors beyond
             _shadeHouses.Clear();
             _shadeTrees.Clear();
             float shade2 = ShadeRange * ShadeRange;
@@ -1484,6 +1484,13 @@ namespace FreeVelo.World
         /// 220,000 triangles all round at 130 m (135,000 at 70 m), before culling what is out of view.
         /// </summary>
         private const float TreeDetailRadius = 130f;
+
+        /// <summary>
+        /// Low quality: trees in full detail only to here, impostors beyond (owner, 28 Nov 2026: the forest at km 1.1 of the
+        /// Alm round needed 33–36 ms of GPU time on the OnePlus; at 90 m the scenery has half the triangles and looks the
+        /// same). High keeps <see cref="TreeDetailRadius"/>.
+        /// </summary>
+        private const float LiteTreeDetailRadius = 90f;
 
         /// <summary>Render-shot tooling: the trees' full-detail range instead of <see cref="TreeDetailRadius"/>.</summary>
         public static float? ShotTreeDetail;
