@@ -87,13 +87,39 @@ namespace FreeVelo.UI
             return s;
         }
 
-        public static GUIStyle With(GUIStyle style, Color? color = null, int? size = null, TextAnchor? anchor = null, bool wrap = false)
+        private static readonly Dictionary<(GUIStyle, Color?, int?, TextAnchor?, bool, bool), GUIStyle> Variants = new Dictionary<(GUIStyle, Color?, int?, TextAnchor?, bool, bool), GUIStyle>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetVariants() => Variants.Clear();
+
+        /// <summary>
+        /// A variant of a style. Made once per combination and then reused: it was a new GUIStyle on every call, dozens
+        /// to hundreds a frame for the same few looks (IMGUI draws several times a frame). The returned style is shared:
+        /// never change it, ask for the variant instead.
+        /// </summary>
+        public static GUIStyle With(GUIStyle style, Color? color = null, int? size = null, TextAnchor? anchor = null, bool wrap = false) =>
+            Variant(style, color, size, anchor, wrap, false);
+
+        /// <summary>The style on one line, cut at the rectangle's edge (shared, see <see cref="With"/>).</summary>
+        public static GUIStyle Clipped(GUIStyle style) => Variant(style, null, null, null, false, true);
+
+        private static GUIStyle Variant(GUIStyle style, Color? color, int? size, TextAnchor? anchor, bool wrap, bool clip)
         {
-            var s = new GUIStyle(style);
+            var key = (style, color, size, anchor, wrap, clip);
+            if (Variants.TryGetValue(key, out var s)) return s;
+            s = new GUIStyle(style);
             if (wrap) s.wordWrap = true;
+            if (clip)
+            {
+                s.wordWrap = false;
+                s.clipping = TextClipping.Clip;
+            }
+
             if (color.HasValue) s.normal.textColor = Out(color.Value);
             if (size.HasValue) s.fontSize = size.Value;
             if (anchor.HasValue) s.alignment = anchor.Value;
+            if (Variants.Count > 2000) Variants.Clear(); // colours that change all the time (fades) would grow it without end
+            Variants[key] = s;
             return s;
         }
 
@@ -600,8 +626,7 @@ namespace FreeVelo.UI
             UiCheck.Modal();
             if (string.IsNullOrEmpty(_toast) || Time.realtimeSinceStartup > _toastUntil) return;
             float a = Mathf.Clamp01((_toastUntil - Time.realtimeSinceStartup) / 0.4f);
-            var style = Theme.With(Theme.Body, anchor: TextAnchor.MiddleCenter);
-            style.wordWrap = true;
+            var style = Theme.With(Theme.Body, anchor: TextAnchor.MiddleCenter, wrap: true);
             float w = Mathf.Min(760, screenW - 80);
             float h = Mathf.Max(56, style.CalcHeight(new GUIContent(_toast), w - 40) + 24);
             var r = new Rect((screenW - w) / 2f, screenH - h - 28, w, h);

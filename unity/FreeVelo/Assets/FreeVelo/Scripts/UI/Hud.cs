@@ -439,12 +439,7 @@ namespace FreeVelo.UI
         /// <summary>Duration and TSS (not for FTP tests: their length and load depend on the rider).</summary>
         private string Meta(Workout w) => w.Category == WorkoutCategory.FtpTest ? Ui.Minutes(w.TotalDurationS) : $"{Ui.Minutes(w.TotalDurationS)} · TSS {Info(w).Tss:0}";
 
-        private static GUIStyle Clip(GUIStyle style)
-        {
-            style.wordWrap = false;
-            style.clipping = TextClipping.Clip;
-            return style;
-        }
+        private static GUIStyle Clip(GUIStyle style) => Theme.Clipped(style);
 
         /// <summary>Workout profile in zone colours; <paramref name="progressS"/> ≥ 0 marks the current position.</summary>
         private void WorkoutProfile(Rect r, Workout w, bool background, double progressS = -1)
@@ -1133,7 +1128,7 @@ namespace FreeVelo.UI
                 float maxW = Mathf.Max(260, _w - (2 * 368));
                 var style = Theme.With(Theme.H1, size: 40, anchor: TextAnchor.MiddleCenter);
                 float cw = Mathf.Min(maxW, style.CalcSize(content).x + 80); // measured on one line
-                style.wordWrap = true;
+                style = Theme.With(Theme.H1, size: 40, anchor: TextAnchor.MiddleCenter, wrap: true);
                 float ch = style.CalcHeight(content, cw - 48) + 36;
                 for (int size = 36; ch > 170 && size >= 22; size -= 4)
                 {

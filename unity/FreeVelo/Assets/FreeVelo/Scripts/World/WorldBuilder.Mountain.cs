@@ -842,11 +842,22 @@ namespace FreeVelo.World
             _lastStreamTime = Time.realtimeSinceStartup;
             var p = new Vector2(eye.x, eye.z);
             UpdateFarBlocks(p);
-            int running = _tiles.Values.Count(t => t.Building != null || t.FineBuilding != null);
-            _streamWorkLeft = _tiles.Values.Any(t => (!t.HasFine && t.Far != null && Distance(t.Area, p) < FineTileRadius) || (t.Near == null && Distance(t.Area, p) < DetailTileRadius));
-            foreach (var tile in _tiles.Values.OrderBy(t => Distance(t.Area, p)))
+            // One pass for the distances, the running builds and whether work is left; then nearest first (a reused
+            // list instead of LINQ's Count, Any and OrderBy over every tile, each computing the distances again).
+            int running = 0;
+            _streamWorkLeft = false;
+            _byDistance.Clear();
+            foreach (var t in _tiles.Values)
             {
-                float d = Distance(tile.Area, p);
+                float d = Distance(t.Area, p);
+                if (t.Building != null || t.FineBuilding != null) running++;
+                if ((!t.HasFine && t.Far != null && d < FineTileRadius) || (t.Near == null && d < DetailTileRadius)) _streamWorkLeft = true;
+                _byDistance.Add((d, t));
+            }
+
+            _byDistance.Sort(NearestFirst);
+            foreach (var (d, tile) in _byDistance)
+            {
                 if (d < DetailTileRadius && tile.Near == null && tile.Building == null && running < MaxBuildsAtOnce)
                 {
                     var t = tile;
@@ -871,6 +882,9 @@ namespace FreeVelo.World
                 }
             }
         }
+
+        private readonly List<(float Distance, MountainTile Tile)> _byDistance = new List<(float, MountainTile)>();
+        private static readonly System.Comparison<(float Distance, MountainTile Tile)> NearestFirst = (a, b) => a.Distance.CompareTo(b.Distance);
 
         private static float Distance(Rect r, Vector2 p)
         {
