@@ -107,26 +107,14 @@ namespace FreeVelo.App
             _instances = _draws = 0;
         }
 
-        /// <summary>Android's thermal status (0 none … 6 shutdown), or "n/a".</summary>
+        /// <summary>Android's thermal status and headroom, and the step ThermalGuard runs at ("n/a" in the editor).</summary>
         private static string Thermal()
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            try
-            {
-                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
-                using var power = activity.Call<AndroidJavaObject>("getSystemService", "power");
-                int status = power.Call<int>("getCurrentThermalStatus");
-                string[] names = { "none", "light", "moderate", "severe", "critical", "emergency", "shutdown" };
-                return status >= 0 && status < names.Length ? names[status] : status.ToString();
-            }
-            catch (Exception)
-            {
-                return "n/a";
-            }
-#else
-            return "n/a";
-#endif
+            var (status, headroom) = DeviceThermal.Read();
+            string text = DeviceThermal.Name(status);
+            if (headroom >= 0) text += $" (headroom {headroom:0.00})";
+            if (GraphicsQuality.ThermalStep > 0) text += GraphicsQuality.ThermalStep == 1 ? ", running lighter" : ", running as low at 30 fps";
+            return text;
         }
     }
 }

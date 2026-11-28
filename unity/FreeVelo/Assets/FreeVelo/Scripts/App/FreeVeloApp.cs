@@ -298,6 +298,7 @@ namespace FreeVelo.App
             // Judged only while riding: the menus run at 30 frames a second on purpose (and would always look too slow).
             gameObject.AddComponent<AutoQuality>().Begin(() => _world != null && !_world.Failed && _ride.State == RideState.Riding && !Benchmark.Running, _ble.AddLog);
             gameObject.AddComponent<DynamicResolution>();
+            gameObject.AddComponent<ThermalGuard>().Begin(_ble.AddLog);
         }
 
         /// <summary>Set by the render-shot tooling: where the game camera stands and looks instead of following the rider.</summary>
@@ -339,7 +340,7 @@ namespace FreeVelo.App
 
             // Menus, ride summary and loading need no 60 frames a second: 30 there saves battery and heat before the
             // ride has even started. Riding: 60 on high, 30 on low (GraphicsQuality).
-            int frameRate = riding && AppSettings.Quality == GraphicsQuality.High ? 60 : 30;
+            int frameRate = riding && AppSettings.Quality == GraphicsQuality.High && GraphicsQuality.ThermalStep < 2 ? 60 : 30;
             if (Application.targetFrameRate != frameRate) Application.targetFrameRate = frameRate;
             // Braking for a bend: the rider stops pedalling and freewheels.
             float cadence = bench ? Benchmark.CadenceRpm : riding && !_ride.IsBraking ? (float)(_ble.Hub.Live.CadenceRpm ?? 0) : 0;

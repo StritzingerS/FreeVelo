@@ -797,6 +797,9 @@ namespace FreeVelo.World
 
             // Filled on first use: every item's matrix (computed once, not at every update) and the chunk's extent.
             public Matrix4x4[] Matrices;
+
+            /// <summary>Each item's contact-shade quad (zero where it has none), made on first use.</summary>
+            public Matrix4x4[] Shades;
             public Bounds Bounds;
 
             public void Prepare()
@@ -1117,6 +1120,129 @@ namespace FreeVelo.World
             return renderer;
         }
 
+        // ------------------------------------------------------------------ contact shade
+
+        /// <summary>
+        /// Soft shade on the ground round the foot of houses (a little beyond their walls) and under trees, so they stand
+        /// in the ground instead of sitting hard on the grass (overhaul, "polish": contact shadows, 28 Nov 2026). One
+        /// flat quad each, multiplied onto the ground (<c>Shaders/FreeVeloGroundShade.shader</c>), drawn instanced
+        /// within <see cref="ShadeRange"/>.
+        /// </summary>
+        private static float ShadeRange => FreeVelo.App.AppSettings.Lite ? 70f : 120f;
+
+        private Mesh _shadeQuad;
+        private Material _shadeHouse, _shadeTree;
+        private bool _shadeTried;
+        private readonly List<Matrix4x4> _shadeHouses = new List<Matrix4x4>(), _shadeTrees = new List<Matrix4x4>();
+
+        private bool ShadeReady()
+        {
+            if (_shadeTried) return _shadeQuad != null;
+            _shadeTried = true;
+            var template = Resources.Load<Material>("FreeVeloGroundShade");
+            if (template == null || !template.shader.isSupported) return false;
+            _shadeQuad = new Mesh { name = "Shade" };
+            _shadeQuad.SetVertices(new[] { new Vector3(-0.5f, 0, -0.5f), new Vector3(0.5f, 0, -0.5f), new Vector3(0.5f, 0, 0.5f), new Vector3(-0.5f, 0, 0.5f) });
+            _shadeQuad.SetUVs(0, new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+            _shadeQuad.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            _shadeQuad.RecalculateBounds();
+            _shadeHouse = new Material(template) { name = "Shade houses", enableInstancing = true };
+            _shadeHouse.SetTexture("_BaseMap", ShadeTexture(false));
+            _shadeHouse.SetFloat("_Strength", 0.55f);
+            _shadeTree = new Material(template) { name = "Shade trees", enableInstancing = true };
+            _shadeTree.SetTexture("_BaseMap", ShadeTexture(true));
+            _shadeTree.SetFloat("_Strength", 0.5f);
+            return true;
+        }
+
+        /// <summary>Round (trees) or rounded-square (houses: full under the house, fading over the outer 30 %).</summary>
+        private static Texture2D ShadeTexture(bool round)
+        {
+            const int size = 64;
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = round ? "ShadeRound" : "ShadeSquare" };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (((x + 0.5f) / size) * 2f) - 1f, v = (((y + 0.5f) / size) * 2f) - 1f;
+                    // GLSL-style smoothstep (Unity's Mathf.SmoothStep interpolates between two values instead).
+                    static float Edge(float e0, float e1, float t)
+                    {
+                        t = Mathf.Clamp01((t - e0) / (e1 - e0));
+                        return t * t * (3f - (2f * t));
+                    }
+
+                    float a = round
+                        ? Mathf.Pow(1f - Edge(0.05f, 1f, Mathf.Sqrt((u * u) + (v * v))), 1.4f)
+                        : (1f - Edge(0.6f, 1f, Mathf.Abs(u))) * (1f - Edge(0.6f, 1f, Mathf.Abs(v)));
+                    pixels[(y * size) + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Clamp01(a) * 255f));
+                }
+            }
+
+            t.SetPixels32(pixels);
+            t.Apply(true, true);
+            return t;
+        }
+
+        /// <summary>The shade quad of each item of a chunk (zero for items without one), made once.</summary>
+        private Matrix4x4[] ChunkShades(SceneryChunkData chunk)
+        {
+            var shades = new Matrix4x4[chunk.Items.Count];
+            for (int i = 0; i < chunk.Items.Count; i++)
+            {
+                var item = chunk.Items[i];
+                if (Landscape.IsBuilding(item.Kind))
+                {
+                    var mesh = Model(item.Kind, item.Variant, 0).Mesh;
+                    if (mesh == null) continue;
+                    var b = mesh.bounds;
+                    // The walls' outline plus 1.8 m all round, just above the drawn ground at the house (its pad).
+                    var m = ItemMatrix(item) * Matrix4x4.Translate(new Vector3(b.center.x, 0f, b.center.z));
+                    var at = m.MultiplyPoint3x4(Vector3.zero);
+                    at.y = (float)_terrain.SurfaceHeight(at.x, at.z) + 0.08f;
+                    m.SetColumn(3, new Vector4(at.x, at.y, at.z, 1f));
+                    shades[i] = m * Matrix4x4.Scale(new Vector3(b.size.x + 3.6f, 1f, b.size.z + 3.6f));
+                }
+                else if (TreeImpostors.IsTree(item.Kind))
+                {
+                    var extent = TreeExtent(item.Kind, item.Variant);
+                    if (!extent.HasValue) continue;
+                    float s = item.Scale <= 0 ? 1f : item.Scale;
+                    float r = Mathf.Clamp(extent.Value.Radius * 0.6f, 1.5f, 4.5f) * s;
+                    // Along the slope: the ground's normal from its heights a metre round the foot.
+                    float hx = (float)(_terrain.Height(item.X + 1, item.Z) - _terrain.Height(item.X - 1, item.Z));
+                    float hz = (float)(_terrain.Height(item.X, item.Z + 1) - _terrain.Height(item.X, item.Z - 1));
+                    var normal = new Vector3(-hx, 2f, -hz).normalized;
+                    float y = (float)_terrain.SurfaceHeight(item.X, item.Z) + 0.08f; // the ground as drawn
+                    shades[i] = Matrix4x4.TRS(new Vector3(item.X, y, item.Z), Quaternion.FromToRotation(Vector3.up, normal), new Vector3(2f * r, 1f, 2f * r));
+                }
+            }
+
+            return shades;
+        }
+
+        private void DrawShades()
+        {
+            if (!ShadeReady()) return;
+            void Draw(List<Matrix4x4> list, Material material)
+            {
+                for (int start = 0; start < list.Count; start += _batch.Length)
+                {
+                    int count = Mathf.Min(_batch.Length, list.Count - start);
+                    list.CopyTo(start, _batch, 0, count);
+                    Graphics.DrawMeshInstanced(_shadeQuad, 0, material, _batch, count, null, ShadowCastingMode.Off, false);
+                }
+            }
+
+            Draw(_shadeHouses, _shadeHouse);
+            Draw(_shadeTrees, _shadeTree);
+            ShadesDrawn = _shadeHouses.Count + _shadeTrees.Count;
+        }
+
+        /// <summary>Contact-shade quads drawn in the last frame (render-shot breakdown).</summary>
+        public static int ShadesDrawn;
+
         /// <summary>
         /// Close to the camera, the static chunks are hidden and their items drawn one by one: full detail within
         /// <see cref="DetailRadius"/>, low detail beyond (GPU instancing, a few draw calls per model).
@@ -1174,6 +1300,7 @@ namespace FreeVelo.World
                 if (pair.Key.Shadows != (int)ShadowCastingMode.ShadowsOnly) triangles += pair.Value.Count * TriangleCount(mesh);
             }
 
+            DrawShades();
             InstancesDrawn = drawn;
             InstanceDrawCalls = calls;
             InstanceTriangles = triangles;
@@ -1244,6 +1371,9 @@ namespace FreeVelo.World
             float reach = FreeVelo.App.AppSettings.Lite ? LiteDistance : 1f;
             float detail2 = DetailRadius * reach * DetailRadius * reach;
             bool impostors = TreeImpostors.Available;
+            _shadeHouses.Clear();
+            _shadeTrees.Clear();
+            float shade2 = ShadeRange * ShadeRange;
             UpdateSceneryBlocks(eye);
             foreach (var chunk in _chunks)
             {
@@ -1261,6 +1391,13 @@ namespace FreeVelo.World
                     float dx = item.X - eye.x, dz = item.Z - eye.z, d2 = (dx * dx) + (dz * dz);
                     bool shadow = d2 < shadow2;
                     if (!inView && !shadow) continue;
+                    if (inView && d2 < shade2)
+                    {
+                        chunk.Shades ??= ChunkShades(chunk);
+                        var shade = chunk.Shades[i];
+                        if (shade.m33 != 0f) (Landscape.IsBuilding(item.Kind) ? _shadeHouses : _shadeTrees).Add(shade);
+                    }
+
                     // Close: the Blender model where there is one. With a baked middle-distance version (trees) the
                     // switch is at TreeDetailRadius; small props are shown all the way to DetailRadius; big ones like
                     // houses switch to the coded model at BakedRadius. Beyond DetailRadius, low detail.

@@ -23,7 +23,7 @@ judgement, not measurements. Verify prices and licence terms again before spendi
 
 | Topic | Decision |
 |---|---|
-| Art direction | **Stylised realism** (recommended, awaiting the owner's final yes): realistic proportions and real PBR textures (wood, plaster, shingles, asphalt, grass), bevelled geometry, detail simplified in a controlled way. Not photoreal, not flat-shaded low-poly. |
+| Art direction | **Stylised realism** (confirmed by the owner, 28 Nov 2026): realistic proportions and real PBR textures (wood, plaster, shingles, asphalt, grass), bevelled geometry, detail simplified in a controlled way. Not photoreal, not flat-shaded low-poly. |
 | Terrain and roads | Stay procedural, generated from the road data. They get matching textures, shading and edge details. |
 | Road data | Frozen "world contract": never changed by graphics work. |
 | Experience-based plans | Not related to graphics; decided separately to leave the training plans as they are. |
@@ -210,6 +210,11 @@ Notes:
 - **Road edge:** the driveway zone ends at the asphalt edge or the `JunctionCorners` arc, optional kerb.
 - **Vegetation:** blocked cells are rasterised from plot polygons plus a margin.
 - **Polish later:** terrain-blend shader at the wall base, contact shadows / baked AO, vegetation at the base.
+  Done 28 Nov 2026 as: contact shade on the ground (`Shaders/FreeVeloGroundShade.shader`, multiplied, instanced:
+  under each house its outline + 1.8 m, under each tree a round patch along the slope; within 120 m, low 70 m;
+  two draw calls) and short lush grass along the walls (`GrassField.AddWallBase`: a patchy ring 0.3–0.9 m out,
+  not on yards, paths, roads, water or before the door). Fences were checked: the 4 m pieces follow the ground and
+  meet post to post, so the polyline rebuild was left out.
 
 ### Guarantee: one invariant suite over every placed item
 
@@ -464,7 +469,11 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    Look fixes: the dark stepped band beside the Alm road was rock cover on the road's cutting (no rock on road banks
    below the treeline now, `MountainLook.Ground`); the 123 fields outside the home grid are drawn as patches
    (within 450 m) instead of only stepped ground cells.
-Other practices noted, not done: thermal-aware quality, an HUD without IMGUI (decide after the next log's `hud`
+9. Thermal-aware quality (28 Nov 2026, `ThermalGuard` in `GraphicsQuality.cs`): every 5 s Android's thermal
+   status and (Android 11+) headroom; warm (moderate / 0.85) → high without MSAA, shadows to 70 m, at most 85 %
+   resolution, low at 60 %; hot (severe / 0.95) → low's settings at 30 fps even on high; up at once, down after 60 s;
+   logged, shown in the perf line; AutoQuality does not judge meanwhile.
+Other practices noted, not done: an HUD without IMGUI (decide after the next log's `hud`
 time), GPU Resident Drawer (needs Vulkan and Forward+). Note: the editor uses the "PC" quality level (lodBias 2),
 the phones "Mobile" (lodBias 1), so editor triangle counts are higher than on the phone.
 
@@ -605,7 +614,7 @@ Still only measurable on the phone: frame rate, heat and battery.
 
 ## 10. Open questions and to-dos
 
-- Final yes to stylised realism.
+- ~~Final yes to stylised realism~~ - confirmed by the owner, 28 Nov 2026.
 - ~~Which AI generator~~: Tripo (decided 18 November 2026, section 3a).
 - ~~Houses: C# generator or Blender script~~: Tripo with its own texture (decided 18 November 2026).
 - Whether the Remote Control folder sharing works on the owner's PC.

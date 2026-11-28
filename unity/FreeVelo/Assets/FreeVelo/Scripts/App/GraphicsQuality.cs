@@ -45,22 +45,28 @@ namespace FreeVelo.App
                 QualitySettings.renderPipeline = _copy;
             }
 
+            int heat = ThermalStep;
             if (tier == Low)
             {
-                // 70 % resolution, no edge smoothing, short hard shadows
+                // 70 % resolution, no edge smoothing, short hard shadows; warm: 60 %, hot: 55 % and 25 m of shadow
+                Set(heat == 0 ? 0.7f : heat == 1 ? 0.6f : 0.55f, 1, false, heat < 2 ? 50f : 25f, 1, 1024);
+            }
+            else if (heat >= 2)
+            {
+                // High on a hot phone: low's settings until it has cooled down (ThermalGuard)
                 Set(0.7f, 1, false, 50f, 1, 1024);
             }
             else
             {
                 // full resolution (lowered to 80 % at most by DynamicResolution when the GPU cannot keep up), 2× edge
                 // smoothing (4× until 25 Nov 2026: hardly visible on a phone's dense display, costly on Mali GPUs),
-                // HDR, soft shadows to 110 m
-                Set(1f, 2, true, 110f, 2, 2048);
+                // HDR, soft shadows to 110 m; warm: no edge smoothing, shadows to 70 m, at most 85 % resolution
+                Set(heat == 0 ? 1f : 0.85f, heat == 0 ? 2 : 1, true, heat == 0 ? 110f : 70f, 2, 2048);
             }
 
             // Low holds a steady 30 frames a second: the Nord 2 averaged 52–54 fps there but jumped between 60 and 30
             // all the time (95th percentile at 33.7 ms); a fixed 30 is even, cooler and uses less battery.
-            Application.targetFrameRate = tier == Low ? 30 : 60;
+            Application.targetFrameRate = tier == Low || heat >= 2 ? 30 : 60;
 
             // Low: LODGroups switch to their simpler level sooner (the instanced scenery does the same, see
             // WorldBuilder.LiteDistance).
@@ -76,11 +82,20 @@ namespace FreeVelo.App
         /// <summary>The render scale in use (1 in the editor, where the pipeline asset is left alone).</summary>
         public static float RenderScale => _copy != null ? _copy.renderScale : 1f;
 
-        /// <summary>For <see cref="DynamicResolution"/>: the render scale on high (0.8–1).</summary>
+        /// <summary>For <see cref="DynamicResolution"/>: the render scale on high (0.8–1; at most 0.85 while warm).</summary>
         public static void SetRenderScale(float scale)
         {
-            if (_copy != null) _copy.renderScale = Mathf.Clamp(scale, 0.8f, 1f);
+            if (_copy != null) _copy.renderScale = Mathf.Clamp(scale, 0.8f, ThermalStep >= 1 ? 0.85f : 1f);
         }
+
+        /// <summary>
+        /// How hot the phone runs (<see cref="ThermalGuard"/>): 0 normal, 1 warm (lighter settings), 2 hot (low's
+        /// settings and 30 fps even on high). Applied with the tier, the chosen tier itself stays as it is.
+        /// </summary>
+        public static int ThermalStep { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetThermal() => ThermalStep = 0;
 
         private static void Set(float scale, int msaa, bool hdr, float shadowDistance, int cascades, int shadowResolution)
         {
@@ -90,6 +105,101 @@ namespace FreeVelo.App
             _copy.shadowDistance = shadowDistance;
             _copy.shadowCascadeCount = cascades;
             _copy.mainLightShadowmapResolution = shadowResolution;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the phone from overheating (overhaul section 6: "thermal-aware quality"; a phone holds full speed only so
+    /// long, then throttles and stutters). Every 5 s: Android's thermal status and, from Android 11, its thermal
+    /// headroom (a forecast where 1.0 means throttling). Warm (moderate, or headroom 0.85) → step 1, hot (severe or
+    /// worse, or headroom 0.95) → step 2 (<see cref="GraphicsQuality.ThermalStep"/>); up at once, down one step after
+    /// 60 s of a lower reading. Each change goes into the app log. Player only (the editor reads nothing).
+    /// </summary>
+    public sealed class ThermalGuard : MonoBehaviour
+    {
+        private const float Interval = 5f, CoolDown = 60f;
+
+        private System.Action<string> _log;
+        private float _since, _coolSince = -1f;
+
+        public void Begin(System.Action<string> log) => _log = log;
+
+        private void Update()
+        {
+            _since += Time.unscaledDeltaTime;
+            if (_since < Interval) return;
+            _since = 0f;
+            var (status, headroom) = DeviceThermal.Read();
+            if (status < 0 && headroom < 0) return; // nothing to read (editor, old Android)
+
+            int want = status >= 3 || headroom >= 0.95f ? 2 : status == 2 || headroom >= 0.85f ? 1 : 0;
+            int step = GraphicsQuality.ThermalStep;
+            if (want > step)
+            {
+                Change(want, status, headroom);
+                _coolSince = -1f;
+            }
+            else if (want < step)
+            {
+                if (_coolSince < 0f) _coolSince = Time.realtimeSinceStartup;
+                else if (Time.realtimeSinceStartup - _coolSince >= CoolDown)
+                {
+                    Change(step - 1, status, headroom);
+                    _coolSince = -1f;
+                }
+            }
+            else
+            {
+                _coolSince = -1f;
+            }
+        }
+
+        private void Change(int step, int status, float headroom)
+        {
+            GraphicsQuality.ThermalStep = step;
+            GraphicsQuality.Apply(AppSettings.Quality);
+            string[] names = { "normal", "warm: lighter settings", "hot: low's settings at 30 fps" };
+            _log?.Invoke($"Thermal: status {DeviceThermal.Name(status)}, headroom {(headroom >= 0 ? headroom.ToString("0.00") : "n/a")} → {names[step]}");
+        }
+    }
+
+    /// <summary>Android's thermal readings (PowerManager): status 0 none … 6 shutdown, headroom (1.0 = throttling).</summary>
+    public static class DeviceThermal
+    {
+        public static (int Status, float Headroom) Read()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var power = activity.Call<AndroidJavaObject>("getSystemService", "power");
+                int status = power.Call<int>("getCurrentThermalStatus");
+                float headroom = -1f;
+                using (var version = new AndroidJavaClass("android.os.Build$VERSION"))
+                {
+                    if (version.GetStatic<int>("SDK_INT") >= 30)
+                    {
+                        float h = power.Call<float>("getThermalHeadroom", 10);
+                        if (!float.IsNaN(h)) headroom = h;
+                    }
+                }
+
+                return (status, headroom);
+            }
+            catch (System.Exception)
+            {
+                return (-1, -1f);
+            }
+#else
+            return (-1, -1f);
+#endif
+        }
+
+        public static string Name(int status)
+        {
+            string[] names = { "none", "light", "moderate", "severe", "critical", "emergency", "shutdown" };
+            return status >= 0 && status < names.Length ? names[status] : "n/a";
         }
     }
 
@@ -123,6 +233,13 @@ namespace FreeVelo.App
         private void Update()
         {
             if (_active == null || !_active() || AppSettings.Quality != GraphicsQuality.High || AppSettings.QualityChosenByHand) return;
+            if (GraphicsQuality.ThermalStep > 0)
+            {
+                // A warm phone runs lighter or at 30 fps on purpose: not a reason to give up high for good.
+                Restart();
+                return;
+            }
+
             float dt = Time.unscaledDeltaTime;
             _running += dt;
             if (_running < Warmup || dt > 1f) return; // loading hitches and the app coming back from the background

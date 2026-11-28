@@ -387,7 +387,105 @@ namespace FreeVelo.World
                 }
             }
 
+            AddWallBase(tufts, px, pz);
             return tufts.ToArray();
+        }
+
+        // ------------------------------------------------------------------ at the walls
+
+        private Dictionary<long, List<SceneryItem>> _buildingsByPiece;
+        private Dictionary<long, List<FieldPatch>> _surfacesByPiece;
+
+        /// <summary>
+        /// Short lush grass along the foot of the houses (overhaul, "vegetation at the base", 28 Nov 2026): a patchy ring
+        /// 0.3–0.9 m out from the walls, not on yards and paths, roads, water or the middle of the front (the door).
+        /// The meadow tufts keep off the built cells, so the walls stood on bare lawn before.
+        /// </summary>
+        private void AddWallBase(List<Tuft> tufts, int px, int pz)
+        {
+            var landscape = _terrain.Landscape;
+            if (landscape == null) return;
+            if (_buildingsByPiece == null) IndexBuildings(landscape);
+            if (!_buildingsByPiece.TryGetValue(Key(px, pz), out var buildings)) return;
+            _surfacesByPiece.TryGetValue(Key(px, pz), out var surfaces);
+            float x0 = px * Piece, z0 = pz * Piece;
+            foreach (var b in buildings)
+            {
+                var (w, d) = Landscape.Size(b.Kind, b.Variant);
+                double r = b.RotationDeg * Mathf.Deg2Rad, c = System.Math.Cos(r), s = System.Math.Sin(r);
+                int salt = Mathf.RoundToInt(b.X * 7f) ^ Mathf.RoundToInt(b.Z * 13f);
+                // Round the walls in 0.9 m steps: the four sides as (start, direction, length, outward normal).
+                double hx = (w / 2) + 0.6, hz = (d / 2) + 0.6;
+                var sides = new[] { (-hx, -hz, 1.0, 0.0, 2 * hx, 0.0, -1.0), (hx, -hz, 0.0, 1.0, 2 * hz, 1.0, 0.0), (hx, hz, -1.0, 0.0, 2 * hx, 0.0, 1.0), (-hx, hz, 0.0, -1.0, 2 * hz, -1.0, 0.0) };
+                for (int side = 0; side < 4; side++)
+                {
+                    var (sx, sz, dx, dz, length, nx, nz) = sides[side];
+                    int n = (int)(length / 0.9);
+                    for (int k = 0; k <= n; k++)
+                    {
+                        float hash = Hash(salt + side, k, 90);
+                        if (hash > 0.7f) continue; // patchy
+                        double t = k * 0.9, jitter = (Hash(salt + side, k, 91) - 0.5) * 0.6;
+                        double lx = sx + (dx * t) + (nx * jitter), lz = sz + (dz * t) + (nz * jitter);
+                        if (side == 2 && System.Math.Abs(lx) < 1.6) continue; // the front's middle: the door
+                        double x = b.X + (lx * c) + (lz * s), z = b.Z - (lx * s) + (lz * c);
+                        if (x < x0 || x >= x0 + Piece || z < z0 || z >= z0 + Piece) continue; // each piece its own share
+                        double edge = _terrain.DistanceToRoad(x, z, 8, out var road, out _, out _);
+                        if (road != null && edge - (road.Width / 2) < ShoulderWidth + 0.5) continue;
+                        if (OnJunctionCorner(x, z) || _terrain.IsWater(x, z, 0.5)) continue;
+                        bool onSurface = false;
+                        if (surfaces != null)
+                        {
+                            foreach (var surface in surfaces)
+                            {
+                                if (surface.Contains(x, z, 0.3)) { onSurface = true; break; }
+                            }
+                        }
+
+                        if (onSurface) continue;
+                        tufts.Add(new Tuft
+                        {
+                            Position = new Vector3((float)x, (float)_terrain.SurfaceHeight(x, z) - 0.05f, (float)z),
+                            Yaw = Hash(salt + side, k, 92) * 360f,
+                            Scale = 0.55f + (0.35f * Hash(salt + side, k, 93)),
+                            Rank = Hash(salt + side, k, 94),
+                            Kind = Hash(salt + side, k, 95) < 0.75f ? 0 : 1,
+                            Colour = Hash(salt + side, k, 96) < 0.7f ? 0 : 1,
+                        });
+                    }
+                }
+            }
+        }
+
+        /// <summary>Buildings and yard/path surfaces by the 16 m pieces they reach (once).</summary>
+        private void IndexBuildings(Landscape landscape)
+        {
+            _buildingsByPiece = new Dictionary<long, List<SceneryItem>>();
+            _surfacesByPiece = new Dictionary<long, List<FieldPatch>>();
+            void Add<T>(Dictionary<long, List<T>> into, T value, double cx, double cz, double reach)
+            {
+                for (int x = Mathf.FloorToInt((float)((cx - reach) / Piece)); x <= Mathf.FloorToInt((float)((cx + reach) / Piece)); x++)
+                {
+                    for (int z = Mathf.FloorToInt((float)((cz - reach) / Piece)); z <= Mathf.FloorToInt((float)((cz + reach) / Piece)); z++)
+                    {
+                        long key = Key(x, z);
+                        if (!into.TryGetValue(key, out var list)) into[key] = list = new List<T>();
+                        list.Add(value);
+                    }
+                }
+            }
+
+            foreach (var item in landscape.Items)
+            {
+                if (!Landscape.IsBuilding(item.Kind)) continue;
+                var (w, d) = Landscape.Size(item.Kind, item.Variant);
+                Add(_buildingsByPiece, item, item.X, item.Z, (System.Math.Sqrt((w * w) + (d * d)) / 2) + 1.5);
+            }
+
+            foreach (var surface in landscape.Surfaces)
+            {
+                Add(_surfacesByPiece, surface, surface.Cx, surface.Cz, System.Math.Sqrt((surface.HalfLength * surface.HalfLength) + (surface.HalfWidth * surface.HalfWidth)) + 1);
+            }
         }
 
         /// <summary>On (or within a shoulder of) the paved corner of a junction, which reaches beyond the road edges.</summary>

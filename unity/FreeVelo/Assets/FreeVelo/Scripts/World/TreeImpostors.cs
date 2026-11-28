@@ -28,6 +28,8 @@ namespace FreeVelo.World
             _farAlbedo = _farNormals = null;
             _farMaterial = null;
             _farFailed = false;
+            _farCopy = false;
+            _lastPixels = default;
             _farTemplate = null;
             _farTemplateLoaded = false;
         }
@@ -155,14 +157,39 @@ namespace FreeVelo.World
             {
                 if (_farAlbedo == null)
                 {
-                    _farAlbedo = new Texture2DArray(albedo.width / 2, albedo.height / 2, MaxFarLayers, albedo.format, albedo.mipmapCount - 1, false) { name = "Far tree albedo", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-                    _farNormals = new Texture2DArray(normals.width / 2, normals.height / 2, MaxFarLayers, normals.format, normals.mipmapCount - 1, true) { name = "Far tree normals", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                    // The baked pictures are compressed to the platform's format; where the GPU cannot use that format
+                    // itself (ETC2 in an editor set to Android: CopyTexture failed there), the array is uncompressed
+                    // and filled from the pixels instead.
+                    _farCopy = SystemInfo.IsFormatSupported(albedo.graphicsFormat, UnityEngine.Experimental.Rendering.GraphicsFormatUsage.Sample)
+                        && SystemInfo.IsFormatSupported(normals.graphicsFormat, UnityEngine.Experimental.Rendering.GraphicsFormatUsage.Sample);
+                    int w = albedo.width / 2, h = albedo.height / 2;
+                    _farAlbedo = _farCopy
+                        ? new Texture2DArray(w, h, MaxFarLayers, albedo.format, albedo.mipmapCount - 1, false)
+                        : new Texture2DArray(w, h, MaxFarLayers, TextureFormat.RGBA32, true, false);
+                    _farNormals = _farCopy
+                        ? new Texture2DArray(w, h, MaxFarLayers, normals.format, normals.mipmapCount - 1, true)
+                        : new Texture2DArray(w, h, MaxFarLayers, TextureFormat.RGBA32, true, true);
+                    _farAlbedo.name = "Far tree albedo";
+                    _farNormals.name = "Far tree normals";
+                    _farAlbedo.wrapMode = _farNormals.wrapMode = TextureWrapMode.Clamp;
                     FarMaterial.SetTexture("_Albedo", _farAlbedo);
                     FarMaterial.SetTexture("_Normals", _farNormals);
                 }
 
-                for (int mip = 1; mip < albedo.mipmapCount && mip - 1 < _farAlbedo.mipmapCount; mip++) Graphics.CopyTexture(albedo, 0, mip, _farAlbedo, layer, mip - 1);
-                for (int mip = 1; mip < normals.mipmapCount && mip - 1 < _farNormals.mipmapCount; mip++) Graphics.CopyTexture(normals, 0, mip, _farNormals, layer, mip - 1);
+                if (_farCopy)
+                {
+                    for (int mip = 1; mip < albedo.mipmapCount && mip - 1 < _farAlbedo.mipmapCount; mip++) Graphics.CopyTexture(albedo, 0, mip, _farAlbedo, layer, mip - 1);
+                    for (int mip = 1; mip < normals.mipmapCount && mip - 1 < _farNormals.mipmapCount; mip++) Graphics.CopyTexture(normals, 0, mip, _farNormals, layer, mip - 1);
+                }
+                else
+                {
+                    if (_lastPixels.Albedo == null || _lastPixels.Name != baked.name) return; // only right after its own bake
+                    _farAlbedo.SetPixels32(Half(_lastPixels.Albedo, _lastPixels.Width, _lastPixels.Height), layer, 0);
+                    _farNormals.SetPixels32(Half(_lastPixels.Normals, _lastPixels.Width, _lastPixels.Height), layer, 0);
+                    _farAlbedo.Apply(true, false);
+                    _farNormals.Apply(true, false);
+                }
+
                 var flags = FarReady[layer / 4];
                 flags[layer % 4] = 1f;
                 FarReady[layer / 4] = flags;
@@ -174,6 +201,29 @@ namespace FreeVelo.World
                 _farFailed = true;
                 Debug.LogWarning("Far tree impostors off: " + e.Message);
             }
+        }
+
+        private static bool _farCopy;
+
+        /// <summary>The last baked variant's pixels (for the uncompressed far array where copies are not possible).</summary>
+        private static (Color32[] Albedo, Color32[] Normals, int Width, int Height, string Name) _lastPixels;
+
+        /// <summary>Half size by averaging 2 × 2 pixels.</summary>
+        private static Color32[] Half(Color32[] source, int width, int height)
+        {
+            int w = width / 2, h = height / 2;
+            var result = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int i = (2 * y * width) + (2 * x);
+                    Color32 a = source[i], b = source[i + 1], c = source[i + width], d = source[i + width + 1];
+                    result[(y * w) + x] = new Color32((byte)((a.r + b.r + c.r + d.r) / 4), (byte)((a.g + b.g + c.g + d.g) / 4), (byte)((a.b + b.b + c.b + d.b) / 4), (byte)Mathf.Min(255, (a.a + b.a + c.a + d.a) * 3 / 8));
+                }
+            }
+
+            return result;
         }
 
         /// <summary>Renders the tree (mesh in its own space, foot at the origin) and returns the quad and its material.</summary>
@@ -211,6 +261,7 @@ namespace FreeVelo.World
             var albedoPixels = Read(albedoRt);
             var normalPixels = Read(normalRt);
             Dilate(albedoPixels, normalPixels, width, CellH);
+            _lastPixels = (albedoPixels, normalPixels, width, CellH, "Impostor " + name);
             var albedo = ToTexture(albedoPixels, width, CellH, false, name + "_albedo");
             var normals = ToTexture(normalPixels, width, CellH, true, name + "_normal");
             RenderTexture.ReleaseTemporary(albedoRt);

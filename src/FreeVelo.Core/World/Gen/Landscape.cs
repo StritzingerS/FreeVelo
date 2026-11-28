@@ -539,7 +539,8 @@ namespace FreeVelo.Core.World.Gen
         }
 
         /// <summary>Width (along the road) and depth (towards it) of a building as modelled.</summary>
-        private static (double W, double D) Size(SceneryKind kind, int variant) => kind switch
+        /// <summary>A building's walls: width (local x) and depth (local z) in metres.</summary>
+        public static (double W, double D) Size(SceneryKind kind, int variant) => kind switch
         {
             SceneryKind.AlpineHouse => variant == 1 ? (11.5, 13) : variant == 2 ? (9, 10) : (10.5, 12),
             SceneryKind.Inn => (14, 17),
@@ -1295,7 +1296,8 @@ namespace FreeVelo.Core.World.Gen
             }
         }
 
-        private static bool IsBuilding(SceneryKind kind) => kind is SceneryKind.AlpineHouse or SceneryKind.Farmhouse or SceneryKind.Barn or SceneryKind.Church
+        /// <summary>Houses, barns, huts, church, shrine and trades (they stand on levelled pads).</summary>
+        public static bool IsBuilding(SceneryKind kind) => kind is SceneryKind.AlpineHouse or SceneryKind.Farmhouse or SceneryKind.Barn or SceneryKind.Church
             or SceneryKind.Inn or SceneryKind.Shop or SceneryKind.HayHut or SceneryKind.AlpineHut or SceneryKind.Shrine
             or SceneryKind.Workshop or SceneryKind.Sawmill or SceneryKind.FireStation;
 
