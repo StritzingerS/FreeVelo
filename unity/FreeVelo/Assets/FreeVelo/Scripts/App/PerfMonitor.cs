@@ -63,6 +63,9 @@ namespace FreeVelo.App
             Report("Perf 1 min");
         }
 
+        /// <summary>Every report line as it is written (the render-shot tooling collects the benchmark's).</summary>
+        public static event Action<string> Line;
+
         /// <summary>Drops what was measured so far (the benchmark starts each section fresh).</summary>
         public void Restart()
         {
@@ -93,6 +96,7 @@ namespace FreeVelo.App
             string line = $"{label}:{1000f * n / sum:0} fps avg · frame p95 {P(0.95):0.0} p99 {P(0.99):0.0} max {_frames[n - 1]:0} ms{cpuGpu}"
                  + $" · scenery {_instances / n} instances in {_draws / n} calls{render} · grass {FreeVelo.World.GrassField.Drawn} · quality {(AppSettings.Quality == GraphicsQuality.Low ? "low" : "high")} at {GraphicsQuality.RenderScale * 100:0} %{parts} · thermal {Thermal()}{battery100}";
             _log(line);
+            Line?.Invoke(line);
 #if UNITY_EDITOR
             if (label.StartsWith("Bench")) Debug.Log(line); // the editor's benchmark results in the console too
 #endif

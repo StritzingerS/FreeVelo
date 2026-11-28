@@ -58,6 +58,9 @@ namespace FreeVelo.App
             public int width = 1280;
             public int height = 720;
             public List<Shot> shots = new List<Shot>();
+
+            /// <summary>After the shots: run the benchmark (devices page) and return its lines in the result's log.</summary>
+            public bool benchmark;
         }
 
         [Serializable]
@@ -65,6 +68,7 @@ namespace FreeVelo.App
         {
             public List<string> files = new List<string>();
             public List<string> errors = new List<string>();
+            public List<string> log = new List<string>();
             public string unityVersion = "";
             public string graphicsDevice = "";
             public float seconds;
@@ -118,7 +122,11 @@ namespace FreeVelo.App
                 // The world is built in the background at start-up.
                 while ((WorldBuilder.Current == null || !WorldBuilder.Current.IsBuilt) && Time.realtimeSinceStartup - started < 180) yield return null;
                 if (WorldBuilder.Current == null || !WorldBuilder.Current.IsBuilt) result.errors.Add("the world was not built within 180 s");
-                else yield return Shoot(request, result);
+                else
+                {
+                    yield return Shoot(request, result);
+                    if (request.benchmark) yield return RunBenchmark(result);
+                }
             }
 
             FreeVeloApp.CameraOverride = null;
@@ -135,6 +143,33 @@ namespace FreeVelo.App
             {
                 Debug.LogException(e);
             }
+        }
+
+        private static IEnumerator RunBenchmark(Result result)
+        {
+            FreeVeloApp.CameraOverride = null;
+            FreeVeloApp.ShotRouteM = null;
+            float waited = Time.realtimeSinceStartup;
+            while (Benchmark.Instance == null && Time.realtimeSinceStartup - waited < 30) yield return null;
+            if (Benchmark.Instance == null)
+            {
+                result.errors.Add("no benchmark");
+                yield break;
+            }
+
+            void Collect(string line) => result.log.Add(line);
+            PerfMonitor.Line += Collect;
+            Benchmark.Instance.Run();
+            float started = Time.realtimeSinceStartup;
+            while (Benchmark.Running && Time.realtimeSinceStartup - started < 600) yield return null;
+            PerfMonitor.Line -= Collect;
+            if (Benchmark.Running)
+            {
+                Benchmark.Instance.Cancel();
+                result.errors.Add("benchmark did not finish within 600 s");
+            }
+
+            result.log.Add($"benchmark took {Time.realtimeSinceStartup - started:0} s");
         }
 
         private static IEnumerator Shoot(Request request, Result result)

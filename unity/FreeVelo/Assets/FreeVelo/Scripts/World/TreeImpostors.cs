@@ -147,6 +147,7 @@ namespace FreeVelo.World
         public static void FillFarLayer(FreeVelo.Core.World.Gen.SceneryKind kind, int variant, Material baked)
         {
             if (_farFailed || !FarLayers.TryGetValue((kind, variant), out int layer) || baked == null) return;
+            if (FarReady[layer / 4][layer % 4] > 0.5f) return; // done once per variant (was redone for every far tree)
             var albedo = baked.GetTexture("_BaseMap") as Texture2D;
             var normals = baked.GetTexture("_NormalMap") as Texture2D;
             if (albedo == null || normals == null) return;
@@ -286,38 +287,57 @@ namespace FreeVelo.World
                 count++;
             }
 
-            var next = new List<int>();
-            for (int pass = 0; pass < 12; pass++)
+            // Ring by ring: only the empty pixels next to the last ring are looked at (a full scan per ring cost
+            // about a quarter of a second per tree variant in the editor).
+            var stamp = new int[albedo.Length];
+            var ring = new List<int>();
+            void Queue(int j, int pass)
             {
-                next.Clear();
-                for (int y = 0; y < height; y++)
-                {
-                    for (int x = 0; x < width; x++)
-                    {
-                        int i = (y * width) + x;
-                        if (filled[i]) continue;
-                        int n = 0, sr = 0, sg = 0, sb = 0, snr = 0, sng = 0, snb = 0;
-                        void Add(int j)
-                        {
-                            if (!filled[j]) return;
-                            sr += albedo[j].r; sg += albedo[j].g; sb += albedo[j].b;
-                            snr += normal[j].r; sng += normal[j].g; snb += normal[j].b;
-                            n++;
-                        }
+                if (filled[j] || stamp[j] == pass) return;
+                stamp[j] = pass;
+                ring.Add(j);
+            }
 
-                        if (x > 0) Add(i - 1);
-                        if (x < width - 1) Add(i + 1);
-                        if (y > 0) Add(i - width);
-                        if (y < height - 1) Add(i + width);
-                        if (n == 0) continue;
-                        albedo[i] = new Color32((byte)(sr / n), (byte)(sg / n), (byte)(sb / n), 0);
-                        normal[i] = new Color32((byte)(snr / n), (byte)(sng / n), (byte)(snb / n), 255);
-                        next.Add(i);
+            void Neighbours(int i, int pass)
+            {
+                int x = i % width, y = i / width;
+                if (x > 0) Queue(i - 1, pass);
+                if (x < width - 1) Queue(i + 1, pass);
+                if (y > 0) Queue(i - width, pass);
+                if (y < height - 1) Queue(i + width, pass);
+            }
+
+            for (int i = 0; i < albedo.Length; i++)
+            {
+                if (filled[i]) Neighbours(i, 1);
+            }
+
+            var current = new List<int>();
+            for (int pass = 1; pass <= 12 && ring.Count > 0; pass++)
+            {
+                current.Clear();
+                current.AddRange(ring);
+                ring.Clear();
+                foreach (int i in current)
+                {
+                    int x = i % width, y = i / width;
+                    int n = 0, sr = 0, sg = 0, sb = 0, snr = 0, sng = 0, snb = 0;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int j = k == 0 ? (x > 0 ? i - 1 : -1) : k == 1 ? (x < width - 1 ? i + 1 : -1) : k == 2 ? (y > 0 ? i - width : -1) : (y < height - 1 ? i + width : -1);
+                        if (j < 0 || !filled[j]) continue;
+                        sr += albedo[j].r; sg += albedo[j].g; sb += albedo[j].b;
+                        snr += normal[j].r; sng += normal[j].g; snb += normal[j].b;
+                        n++;
                     }
+
+                    if (n == 0) continue;
+                    albedo[i] = new Color32((byte)(sr / n), (byte)(sg / n), (byte)(sb / n), 0);
+                    normal[i] = new Color32((byte)(snr / n), (byte)(sng / n), (byte)(snb / n), 255);
                 }
 
-                if (next.Count == 0) break;
-                foreach (int i in next) filled[i] = true;
+                foreach (int i in current) filled[i] = true;
+                foreach (int i in current) Neighbours(i, pass + 1);
             }
 
             if (count == 0) return;

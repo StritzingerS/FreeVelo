@@ -702,19 +702,19 @@ namespace FreeVelo.UI
                     Benchmark.Instance.Run();
                 }
 
+                // Copies the app messages (start-up times, performance lines, errors) as text: works on every phone,
+                // also where sharing or saving the file fails (it did on a OnePlus Nord 2), and in the editor.
+                if (Ui.Button(new Rect(log.xMax - 534, log.yMax - 50, 170, 40), L.Get("copy_log"), ButtonKind.Secondary, Icon.Share))
+                {
+                    GUIUtility.systemCopyBuffer = _ble.AppMessagesText();
+                    Ui.Toast("✓ " + L.Get("log_copied"));
+                }
+
                 string path = _ble.LogFilePath;
                 if (!string.IsNullOrEmpty(path))
                 {
                     // Android/data cannot be opened by other apps (Android 11+): share or copy the log from here.
                     GUI.Label(new Rect(log.x + 16, log.yMax - 28, log.width - 738, 20), System.IO.Path.GetFileName(path), Clip(Theme.With(Theme.Caption, Theme.Faint, 13)));
-
-                    // Copies the app messages (start-up times, performance lines, errors) as text: works on every phone,
-                    // also where sharing or saving the file fails (it did on a OnePlus Nord 2).
-                    if (Ui.Button(new Rect(log.xMax - 534, log.yMax - 50, 170, 40), L.Get("copy_log"), ButtonKind.Secondary, Icon.Share))
-                    {
-                        GUIUtility.systemCopyBuffer = _ble.AppMessagesText();
-                        Ui.Toast("✓ " + L.Get("log_copied"));
-                    }
 
                     if (Ui.Button(new Rect(log.xMax - 356, log.yMax - 50, 170, 40), L.Get("share_log"), ButtonKind.Secondary, Icon.Share))
                     {
