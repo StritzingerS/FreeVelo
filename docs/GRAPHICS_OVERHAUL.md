@@ -446,7 +446,12 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    DXT5/ETC2 with raised mipmap alpha, object-space normals DXT1/ETC; `FreeVeloImpostorBake.shader`), lit by sun
    and sky in the shader, the two nearest views blended; no shadows (beyond the shadow distance). Edge colours and
    normals are grown into the empty pixels (a light rim showed on the phone before). Forest climb: about 300k
-   fewer triangles. Render shots: `"almM": 1300` places the rider on the Alm round; empty files
+   fewer triangles. Since 28 Nov also beyond 380 m (owner's request): the far scenery meshes of chunks and 400 m
+   blocks get a second submesh with one quad per tree (foot in the position, corner / layer + turn / frame UV in
+   UV0–2, `Shaders/FreeVeloImpostorFar.shader`), all variants in one texture array at half resolution (from the
+   baked atlases' second mipmap on, `TreeImpostors.FillFarLayer`, up to 32 variants); no more cone-shaped far
+   trees and no seam at 380 m. Views on the Alm round: 60–160k fewer triangles, about 15–30 more draws (the second
+   submesh). Devices without texture arrays or texture copies keep the palette trees. Render shots: `"almM": 1300` places the rider on the Alm round; empty files
    `RenderShots/noimpostors` / `nosimplelit` / `impostors` (dump atlases) for comparisons. Known, older: on the
    Alm round's first kilometre a dark stepped band shows on the hill ~300–500 m ahead (asphalt through the coarse
    far ground, not the impostors or Simple Lit); to look at.

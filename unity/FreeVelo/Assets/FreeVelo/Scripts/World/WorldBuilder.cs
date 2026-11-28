@@ -804,19 +804,44 @@ namespace FreeVelo.World
             foreach (var pair in groups)
             {
                 if (pair.Value.Count < 2) continue; // nothing to merge
-                var combine = new CombineInstance[pair.Value.Count];
-                for (int i = 0; i < combine.Length; i++)
+                // Submesh by submesh (0: palette, 1: tree impostors), each merged into one, then the two side by side.
+                var parts = new List<CombineInstance>();
+                var partMaterials = new List<Material>();
+                for (int sub = 0; sub < 2; sub++)
                 {
-                    combine[i] = new CombineInstance { mesh = pair.Value[i].FarRenderer.GetComponent<MeshFilter>().sharedMesh, transform = pair.Value[i].FarRenderer.transform.localToWorldMatrix };
+                    var combine = new List<CombineInstance>();
+                    foreach (var chunk in pair.Value)
+                    {
+                        var chunkMesh = chunk.FarRenderer.GetComponent<MeshFilter>().sharedMesh;
+                        if (sub < chunkMesh.subMeshCount && chunkMesh.GetIndexCount(sub) > 0)
+                            combine.Add(new CombineInstance { mesh = chunkMesh, subMeshIndex = sub, transform = chunk.FarRenderer.transform.localToWorldMatrix });
+                    }
+
+                    if (combine.Count == 0) continue;
+                    var subMesh = new Mesh { indexFormat = IndexFormat.UInt32 };
+                    subMesh.CombineMeshes(combine.ToArray(), mergeSubMeshes: true, useMatrices: true);
+                    parts.Add(new CombineInstance { mesh = subMesh, transform = Matrix4x4.identity });
+                    partMaterials.Add(sub == 0 ? SceneryPaletteMaterial() : TreeImpostors.FarMaterial);
                 }
 
+                if (parts.Count == 0) continue;
                 var mesh = new Mesh { name = "SceneryBlock", indexFormat = IndexFormat.UInt32 };
-                mesh.CombineMeshes(combine, mergeSubMeshes: true, useMatrices: true);
+                mesh.CombineMeshes(parts.ToArray(), mergeSubMeshes: false, useMatrices: true);
+                foreach (var part in parts) Destroy(part.mesh);
+                bool hasTrees = partMaterials.Contains(TreeImpostors.FarMaterial) && TreeImpostors.FarMaterial != null;
+                if (hasTrees)
+                {
+                    var bounds = mesh.bounds;
+                    bounds.Encapsulate(bounds.max + new Vector3(15f, 40f, 15f));
+                    bounds.Encapsulate(bounds.min - new Vector3(15f, 0f, 15f));
+                    mesh.bounds = bounds;
+                }
+
                 var go = new GameObject("SceneryBlock") { layer = FarSceneryLayer };
                 go.transform.SetParent(_root.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = go.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = SceneryPaletteMaterial();
+                renderer.sharedMaterials = partMaterials.ToArray();
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 renderer.enabled = false;
                 var block = new SceneryBlock { Center = new Vector3((pair.Key.Item1 + 0.5f) * SceneryBlockSize, 0f, (pair.Key.Item2 + 0.5f) * SceneryBlockSize), Renderer = renderer };
@@ -870,13 +895,70 @@ namespace FreeVelo.World
             return _sceneryPalette;
         }
 
-        /// <summary>Low-detail scenery of one chunk merged into one mesh and one material (a colour palette); null if empty.</summary>
+        private readonly Dictionary<(SceneryKind, int), (float Radius, float YMin, float YMax)?> _treeExtents = new Dictionary<(SceneryKind, int), (float, float, float)?>();
+
+        /// <summary>The impostor picture's extent of a tree variant (from its full-detail model; null if it has none).</summary>
+        private (float Radius, float YMin, float YMax)? TreeExtent(SceneryKind kind, int variant)
+        {
+            if (_treeExtents.TryGetValue((kind, variant), out var extent)) return extent;
+            var mesh = Model(kind, variant, 0).Mesh;
+            extent = mesh != null ? TreeImpostors.Extent(mesh) : ((float, float, float)?)null;
+            _treeExtents[(kind, variant)] = extent;
+            return extent;
+        }
+
+        /// <summary>
+        /// Low-detail scenery of one chunk merged into one mesh: submesh 0 everything but the trees in one material (a
+        /// colour palette), submesh 1 the trees as impostor quads (<see cref="TreeImpostors.FarMaterial"/>, when the
+        /// device can; otherwise the trees join submesh 0 as before). Null if empty.
+        /// </summary>
         private MeshRenderer BuildSceneryChunkMesh(Transform parent, List<SceneryItem> items)
         {
             // One mesh per chunk, one submesh per material.
             var parts = new Dictionary<WorldMaterial, (List<Vector3> V, List<Vector3> N, List<Vector2> UV, List<int> T)>();
+            bool farTrees = TreeImpostors.FarAvailable;
+            var quadFeet = new List<Vector3>();
+            var quadCorners = new List<Vector2>();
+            var quadData = new List<Vector2>();
+            var quadUv = new List<Vector2>();
+            var quadTris = new List<int>();
+            float reach = 0f, height = 0f;
             foreach (var item in items)
             {
+                if (farTrees && TreeImpostors.IsTree(item.Kind))
+                {
+                    int layer = TreeImpostors.FarLayer(item.Kind, item.Variant);
+                    var extent = layer >= 0 ? TreeExtent(item.Kind, item.Variant) : null;
+                    if (extent.HasValue)
+                    {
+                        if (!_impostorReady.Contains((item.Kind, item.Variant))) _impostorWanted.Add((item.Kind, item.Variant));
+                        else TreeImpostors.FillFarLayer(item.Kind, item.Variant, _models.TryGetValue((item.Kind, item.Variant, 3), out var ready) && ready.Materials != null ? ready.Materials[0] : null);
+                        var (radius, yMin, yMax) = extent.Value;
+                        float s = item.Scale <= 0 ? 1f : item.Scale;
+                        var foot = new Vector3(item.X, item.Y, item.Z);
+                        var data = new Vector2(layer, item.RotationDeg * Mathf.Deg2Rad);
+                        int o = quadFeet.Count;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            quadFeet.Add(foot);
+                            quadData.Add(data);
+                        }
+
+                        quadCorners.Add(new Vector2(-radius * s, yMin * s));
+                        quadCorners.Add(new Vector2(radius * s, yMin * s));
+                        quadCorners.Add(new Vector2(radius * s, yMax * s));
+                        quadCorners.Add(new Vector2(-radius * s, yMax * s));
+                        quadUv.Add(new Vector2(0, 0));
+                        quadUv.Add(new Vector2(1, 0));
+                        quadUv.Add(new Vector2(1, 1));
+                        quadUv.Add(new Vector2(0, 1));
+                        quadTris.AddRange(new[] { o, o + 2, o + 1, o, o + 3, o + 2 });
+                        reach = Mathf.Max(reach, radius * s);
+                        height = Mathf.Max(height, yMax * s);
+                        continue;
+                    }
+                }
+
                 var model = SceneryModels.Get(item.Kind, item.Variant);
                 var m = ItemMatrix(item);
                 foreach (var pair in model.Lod1)
@@ -899,7 +981,7 @@ namespace FreeVelo.World
                 }
             }
 
-            if (parts.Count == 0) return null;
+            if (parts.Count == 0 && quadFeet.Count == 0) return null;
             // These chunks are only seen beyond NearChunkRadius (380 m): one submesh, each material as its average
             // colour from a palette (one draw call per chunk instead of one per material; the phone drew ~800 here).
             var mesh = new Mesh { name = "Scenery", indexFormat = IndexFormat.UInt32 };
@@ -917,12 +999,40 @@ namespace FreeVelo.World
                 foreach (int t in pair.Value.T) tris.Add(t + offset);
             }
 
+            // Every vertex carries the same channels (the block merge needs them): the palette part no impostor data.
+            int paletteCount = vertices.Count;
+            var data1 = new List<Vector2>(new Vector2[paletteCount]);
+            var data2 = new List<Vector2>(new Vector2[paletteCount]);
+            vertices.AddRange(quadFeet);
+            for (int i = 0; i < quadFeet.Count; i++) allNormals.Add(Vector3.up);
+            allUvs.AddRange(quadCorners);
+            data1.AddRange(quadData);
+            data2.AddRange(quadUv);
+            for (int i = 0; i < quadTris.Count; i++) quadTris[i] += paletteCount;
+
             var materials = new List<Material> { SceneryPaletteMaterial() };
             mesh.SetVertices(vertices);
             mesh.SetNormals(allNormals);
             mesh.SetUVs(0, allUvs);
+            mesh.SetUVs(1, data1);
+            mesh.SetUVs(2, data2);
+            mesh.subMeshCount = quadTris.Count > 0 ? 2 : 1;
             mesh.SetTriangles(tris, 0);
+            if (quadTris.Count > 0)
+            {
+                mesh.SetTriangles(quadTris, 1);
+                materials.Add(TreeImpostors.FarMaterial);
+            }
+
             mesh.RecalculateBounds();
+            if (quadTris.Count > 0)
+            {
+                // The quads rise and turn in the shader: room for them in the bounds.
+                var bounds = mesh.bounds;
+                bounds.Encapsulate(bounds.max + new Vector3(reach, height, reach));
+                bounds.Encapsulate(bounds.min - new Vector3(reach, 0f, reach));
+                mesh.bounds = bounds;
+            }
 
             var go = new GameObject("Scenery") { layer = FarSceneryLayer };
             go.transform.SetParent(parent, false);
@@ -1035,6 +1145,7 @@ namespace FreeVelo.World
             {
                 var (quad, material) = TreeImpostors.Bake(mesh, materials, $"{key.Kind} {key.Variant}");
                 _models[(key.Kind, key.Variant, 3)] = (quad, new[] { material });
+                TreeImpostors.FillFarLayer(key.Kind, key.Variant, material); // the far trees of this variant appear
             }
             else
             {

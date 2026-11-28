@@ -23,6 +23,13 @@ namespace FreeVelo.World
         {
             _template = _bakeTemplate = null;
             _loaded = false;
+            FarLayers.Clear();
+            for (int i = 0; i < FarReady.Length; i++) FarReady[i] = Vector4.zero;
+            _farAlbedo = _farNormals = null;
+            _farMaterial = null;
+            _farFailed = false;
+            _farTemplate = null;
+            _farTemplateLoaded = false;
         }
 
         /// <summary>Whether impostors can be made (the shader templates are in Resources).</summary>
@@ -56,10 +63,12 @@ namespace FreeVelo.World
             _ => false,
         };
 
-        /// <summary>Renders the tree (mesh in its own space, foot at the origin) and returns the quad and its material.</summary>
-        public static (Mesh Quad, Material Material) Bake(Mesh mesh, Material[] materials, string name)
+        /// <summary>
+        /// The picture's extent: as wide as the tree's widest reach from its axis, from its lowest to its highest point
+        /// (a little margin), in the model's own units.
+        /// </summary>
+        public static (float Radius, float YMin, float YMax) Extent(Mesh mesh)
         {
-            // The picture: as wide as the tree's widest reach from its axis, from its lowest to its highest point.
             var vertices = mesh.vertices;
             float radius = 0.1f, yMin = float.MaxValue, yMax = float.MinValue;
             foreach (var v in vertices)
@@ -69,10 +78,107 @@ namespace FreeVelo.World
                 yMax = Mathf.Max(yMax, v.y);
             }
 
-            radius *= 1.03f;
             float pad = (yMax - yMin) * 0.015f;
-            yMin -= pad;
-            yMax += pad;
+            return (radius * 1.03f, yMin - pad, yMax + pad);
+        }
+
+        // ------------------------------------------------------------------ far trees
+
+        /// <summary>
+        /// Far trees (beyond the instanced range) are quads inside the far scenery meshes, all tree variants in one
+        /// texture array at half resolution (they are small out there), so a chunk or block stays one draw call.
+        /// </summary>
+        public const int MaxFarLayers = 32;
+
+        private static readonly Dictionary<(FreeVelo.Core.World.Gen.SceneryKind, int), int> FarLayers = new Dictionary<(FreeVelo.Core.World.Gen.SceneryKind, int), int>();
+        private static readonly Vector4[] FarReady = new Vector4[MaxFarLayers / 4];
+        private static Texture2DArray _farAlbedo, _farNormals;
+        private static Material _farMaterial;
+        private static bool _farFailed;
+
+        /// <summary>Whether far trees can be impostors on this device (texture arrays and GPU texture copies).</summary>
+        public static bool FarAvailable =>
+            !_farFailed && Available && SystemInfo.supports2DArrayTextures
+            && (SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) != 0 && FarTemplate() != null;
+
+        private static Material _farTemplate;
+        private static bool _farTemplateLoaded;
+
+        private static Material FarTemplate()
+        {
+            if (!_farTemplateLoaded)
+            {
+                _farTemplateLoaded = true;
+                _farTemplate = Resources.Load<Material>("FreeVeloImpostorFar");
+                if (_farTemplate != null && !_farTemplate.shader.isSupported) _farTemplate = null;
+            }
+
+            return _farTemplate;
+        }
+
+        /// <summary>The far trees' material (one for all; arrays filled as variants are baked).</summary>
+        public static Material FarMaterial
+        {
+            get
+            {
+                if (_farMaterial == null && FarTemplate() != null)
+                {
+                    _farMaterial = new Material(FarTemplate()) { name = "Far tree impostors" };
+                    _farMaterial.SetFloat("_Frames", Frames);
+                    _farMaterial.SetFloat("_Cutoff", 0.5f);
+                    _farMaterial.SetVectorArray("_Ready", FarReady);
+                }
+
+                return _farMaterial;
+            }
+        }
+
+        /// <summary>The array layer of a tree variant (assigned on first use); -1 when the array is full.</summary>
+        public static int FarLayer(FreeVelo.Core.World.Gen.SceneryKind kind, int variant)
+        {
+            if (FarLayers.TryGetValue((kind, variant), out int layer)) return layer;
+            if (FarLayers.Count >= MaxFarLayers) return -1;
+            layer = FarLayers.Count;
+            FarLayers[(kind, variant)] = layer;
+            return layer;
+        }
+
+        /// <summary>After a variant is baked: its pictures (from the second mipmap on) into its layer, then shown.</summary>
+        public static void FillFarLayer(FreeVelo.Core.World.Gen.SceneryKind kind, int variant, Material baked)
+        {
+            if (_farFailed || !FarLayers.TryGetValue((kind, variant), out int layer) || baked == null) return;
+            var albedo = baked.GetTexture("_BaseMap") as Texture2D;
+            var normals = baked.GetTexture("_NormalMap") as Texture2D;
+            if (albedo == null || normals == null) return;
+            try
+            {
+                if (_farAlbedo == null)
+                {
+                    _farAlbedo = new Texture2DArray(albedo.width / 2, albedo.height / 2, MaxFarLayers, albedo.format, albedo.mipmapCount - 1, false) { name = "Far tree albedo", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                    _farNormals = new Texture2DArray(normals.width / 2, normals.height / 2, MaxFarLayers, normals.format, normals.mipmapCount - 1, true) { name = "Far tree normals", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                    FarMaterial.SetTexture("_Albedo", _farAlbedo);
+                    FarMaterial.SetTexture("_Normals", _farNormals);
+                }
+
+                for (int mip = 1; mip < albedo.mipmapCount && mip - 1 < _farAlbedo.mipmapCount; mip++) Graphics.CopyTexture(albedo, 0, mip, _farAlbedo, layer, mip - 1);
+                for (int mip = 1; mip < normals.mipmapCount && mip - 1 < _farNormals.mipmapCount; mip++) Graphics.CopyTexture(normals, 0, mip, _farNormals, layer, mip - 1);
+                var flags = FarReady[layer / 4];
+                flags[layer % 4] = 1f;
+                FarReady[layer / 4] = flags;
+                FarMaterial.SetVectorArray("_Ready", FarReady);
+            }
+            catch (System.Exception e)
+            {
+                // Without the copies the far trees cannot be shown: say so once; they stay hidden (an editor check).
+                _farFailed = true;
+                Debug.LogWarning("Far tree impostors off: " + e.Message);
+            }
+        }
+
+        /// <summary>Renders the tree (mesh in its own space, foot at the origin) and returns the quad and its material.</summary>
+        public static (Mesh Quad, Material Material) Bake(Mesh mesh, Material[] materials, string name)
+        {
+            var (radius, yMin, yMax) = Extent(mesh);
 
             var bake = new Material[materials.Length];
             for (int s = 0; s < materials.Length; s++)
