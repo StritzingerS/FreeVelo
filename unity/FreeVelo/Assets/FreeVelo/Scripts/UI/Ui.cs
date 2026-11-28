@@ -129,6 +129,18 @@ namespace FreeVelo.UI
         private static string _toast;
         private static float _toastUntil;
 
+        /// <summary>
+        /// With "Enter Play Mode Options" (no domain reload) the toast of the last play session stayed: its end time
+        /// was measured on that session's clock, which starts again at 0 (a finished benchmark's toast stood for
+        /// minutes, 28 Nov 2026).
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetToast()
+        {
+            _toast = null;
+            _toastUntil = 0f;
+        }
+
         // ------------------------------------------------------------------ primitives
 
         /// <summary>Filled rounded rectangle (anti-aliased).</summary>
