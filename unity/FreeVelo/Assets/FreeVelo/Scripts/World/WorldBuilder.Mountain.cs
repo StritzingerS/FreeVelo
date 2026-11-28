@@ -48,6 +48,12 @@ namespace FreeVelo.World
 
             /// <summary>The merged blocks this tile belongs to (null if none); while one is on, the tile itself is off.</summary>
             public FarBlock Block, Mid;
+
+            /// <summary>A detailed tile being built piece by piece over several frames (null when none).</summary>
+            public NearTileData Pending;
+            public GameObject PendingRoot;
+            public int PendingIndex;
+            public readonly List<SceneryChunkData> PendingChunks = new List<SceneryChunkData>();
         }
 
         /// <summary>Heights and items of one detailed tile, computed off the main thread.</summary>
@@ -816,9 +822,20 @@ namespace FreeVelo.World
         {
             if (!HasMountain) return;
 
-            // Finished background work → meshes (one tile per frame keeps frames smooth)
+            // A detailed tile being built: its next pieces (within about 4 ms); a new one only when none is pending.
+            bool pending = false;
             foreach (var tile in _tiles.Values)
             {
+                if (tile.Pending == null) continue;
+                ContinueNearTile(tile);
+                pending = true;
+                break;
+            }
+
+            // Finished background work → meshes (one tile at a time keeps frames smooth)
+            foreach (var tile in _tiles.Values)
+            {
+                if (pending) break;
                 if (tile.Building == null || !tile.Building.IsCompleted) continue;
                 var task = tile.Building;
                 tile.Building = null;
@@ -867,13 +884,27 @@ namespace FreeVelo.World
             _byDistance.Sort(NearestFirst);
             foreach (var (d, tile) in _byDistance)
             {
-                if (d < DetailTileRadius && tile.Near == null && tile.Building == null && running < MaxBuildsAtOnce)
+                if (d < DetailTileRadius && tile.Near == null && tile.Building == null && tile.Pending == null && running < MaxBuildsAtOnce)
                 {
                     var t = tile;
                     var terrain = _terrain;
                     int seed = Map.Seed + 7;
                     t.Building = Task.Run(() => ComputeNearTile(terrain, t.Area, seed));
                     running++;
+                }
+                else if (d > DropTileRadius && tile.Pending != null)
+                {
+                    // Left behind before it was finished: throw the started pieces away.
+                    foreach (var chunk in tile.PendingChunks)
+                    {
+                        if (chunk.FarRenderer != null) Destroy(chunk.FarRenderer.GetComponent<MeshFilter>().sharedMesh);
+                    }
+
+                    foreach (var filter in tile.PendingRoot.GetComponentsInChildren<MeshFilter>(true)) Destroy(filter.sharedMesh);
+                    Destroy(tile.PendingRoot);
+                    tile.PendingChunks.Clear();
+                    tile.Pending = null;
+                    tile.PendingRoot = null;
                 }
                 else if (d > DropTileRadius && tile.Near != null)
                 {
@@ -960,13 +991,34 @@ namespace FreeVelo.World
             return data;
         }
 
+        /// <summary>
+        /// Starts making a detailed tile's meshes: its pieces are built over the next frames within about 4 ms each
+        /// (<see cref="ContinueNearTile"/>), hidden until all are done. Built in one frame, a forest tile (16 pieces,
+        /// about 1,400 trees) cost the OnePlus frames of 120–240 ms in the benchmark's forest (28 Nov 2026).
+        /// </summary>
         private void CreateNearTile(MountainTile tile, NearTileData data)
         {
-            if (tile.Near != null) return;
+            if (tile.Near != null || tile.Pending != null) return;
             var root = new GameObject($"Mountain detail {tile.Tx},{tile.Tz}");
             root.transform.SetParent(_root.transform, false);
-            foreach (var (cx, cz, heights, coarse, n, items, cover) in data.Chunks)
+            root.SetActive(false);
+            tile.Pending = data;
+            tile.PendingRoot = root;
+            tile.PendingIndex = 0;
+            tile.PendingChunks.Clear();
+            ContinueNearTile(tile);
+        }
+
+        /// <summary>Builds further pieces of a pending detailed tile; when all are there, shows it instead of the far tile.</summary>
+        private void ContinueNearTile(MountainTile tile)
+        {
+            var data = tile.Pending;
+            var root = tile.PendingRoot;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp(), budget = System.Diagnostics.Stopwatch.Frequency / 250; // 4 ms
+            while (tile.PendingIndex < data.Chunks.Count)
             {
+                if (tile.PendingIndex > 0 && System.Diagnostics.Stopwatch.GetTimestamp() - start > budget) return;
+                var (cx, cz, heights, coarse, n, items, cover) = data.Chunks[tile.PendingIndex++];
                 float x0 = tile.Area.xMin + (cx * MountainChunk), z0 = tile.Area.yMin + (cz * MountainChunk);
                 var go = new GameObject($"Ground {cx},{cz}");
                 go.transform.SetParent(root.transform, false);
@@ -981,11 +1033,21 @@ namespace FreeVelo.World
                     var chunk = new SceneryChunkData { Center = new Vector3(x0 + (MountainChunk / 2), items[0].Y, z0 + (MountainChunk / 2)) };
                     chunk.Items.AddRange(items);
                     chunk.FarRenderer = BuildSceneryChunkMesh(root.transform, chunk.Items);
-                    tile.Scenery.Add(chunk);
-                    _chunks.Add(chunk);
+                    tile.PendingChunks.Add(chunk);
                 }
             }
 
+            // All pieces there: show them (and their scenery) instead of the far tile.
+            foreach (var chunk in tile.PendingChunks)
+            {
+                tile.Scenery.Add(chunk);
+                _chunks.Add(chunk);
+            }
+
+            tile.PendingChunks.Clear();
+            tile.Pending = null;
+            tile.PendingRoot = null;
+            root.SetActive(true);
             tile.Near = root;
             ShowFarTile(tile);
             _lastInstanceUpdate = new Vector3(float.MaxValue, 0, 0); // let the instancing pick up the new trees

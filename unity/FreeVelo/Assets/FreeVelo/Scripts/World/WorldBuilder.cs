@@ -46,7 +46,7 @@ namespace FreeVelo.World
         public static WorldBuilder Current { get; private set; }
 
         /// <summary>Detailed ground tiles are still being computed around the camera.</summary>
-        public bool IsStreaming => _tiles.Values.Any(t => t.Building != null || t.FineBuilding != null) || (_grass != null && _grass.Busy);
+        public bool IsStreaming => _tiles.Values.Any(t => t.Building != null || t.FineBuilding != null || t.Pending != null) || (_grass != null && _grass.Busy);
 
         private GrassField _grass;
 
@@ -1271,6 +1271,12 @@ namespace FreeVelo.World
                 _lastInstanceUpdate = new Vector3(float.MaxValue, 0, 0);
             }
 
+            if (ShotTreeDetail != _lastTreeDetail)
+            {
+                _lastTreeDetail = ShotTreeDetail;
+                _lastInstanceUpdate = new Vector3(float.MaxValue, 0, 0);
+            }
+
             var forward = cam.transform.forward;
             float yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
             if ((eye - _lastInstanceUpdate).sqrMagnitude > 25f || Mathf.Abs(Mathf.DeltaAngle(yaw, _lastInstanceYaw)) > 6f)
@@ -1371,6 +1377,7 @@ namespace FreeVelo.World
             float reach = FreeVelo.App.AppSettings.Lite ? LiteDistance : 1f;
             float detail2 = DetailRadius * reach * DetailRadius * reach;
             bool impostors = TreeImpostors.Available;
+            float treeFull = ShotTreeDetail ?? TreeDetailRadius; // trees in full detail up to here, impostors beyond
             _shadeHouses.Clear();
             _shadeTrees.Clear();
             float shade2 = ShadeRange * ShadeRange;
@@ -1403,12 +1410,12 @@ namespace FreeVelo.World
                     // houses switch to the coded model at BakedRadius. Beyond DetailRadius, low detail.
                     var (baked, bakedRange) = BakedInfo(item.Kind, item.Variant);
                     // Trees keep their full-detail range on low too (owner, 25 Nov 2026: the switch at 78 m looked bad).
-                    float bakedReach = bakedRange >= TreeDetailRadius ? bakedRange : bakedRange * reach;
+                    float bakedReach = bakedRange >= TreeDetailRadius ? (impostors && TreeImpostors.IsTree(item.Kind) ? treeFull : bakedRange) : bakedRange * reach;
                     int lod = d2 >= detail2 ? 1
                         : baked && d2 < bakedReach * bakedReach ? 0
                         : 2;
                     // Trees beyond their full-detail range: the impostor (level 3) once it is baked; no shadow there.
-                    if (impostors && d2 >= TreeDetailRadius * TreeDetailRadius && TreeImpostors.IsTree(item.Kind))
+                    if (impostors && d2 >= treeFull * treeFull && TreeImpostors.IsTree(item.Kind))
                     {
                         if (_impostorReady.Contains((item.Kind, item.Variant)))
                         {
@@ -1477,6 +1484,11 @@ namespace FreeVelo.World
         /// 220,000 triangles all round at 130 m (135,000 at 70 m), before culling what is out of view.
         /// </summary>
         private const float TreeDetailRadius = 130f;
+
+        /// <summary>Render-shot tooling: the trees' full-detail range instead of <see cref="TreeDetailRadius"/>.</summary>
+        public static float? ShotTreeDetail;
+
+        private float? _lastTreeDetail;
 
         /// <summary>
         /// Baked models up to this size are cheap enough to be shown all the way to <see cref="DetailRadius"/> (no jump to

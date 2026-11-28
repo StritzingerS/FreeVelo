@@ -64,8 +64,8 @@ namespace FreeVelo.Core.World.Gen
             double treeline = Treeline(m) + wobble;
             // Steep ground turns to rock – but not a road's cutting or embankment below the treeline: that is the road
             // cut into a green slope, and as rock it showed as a dark stepped band beside the Alm road (28 Nov 2026).
-            bool roadBank = h < treeline && m.RoadDistance(x, z) < 30;
-            if (!roadBank && slope > 0.95 + (0.15 * Noise.Value(x / 60, z / 60, seed + 43))) return GroundKind.Rock;
+            // (The road distance only for steep cells: asked for every cell it doubled the far tiles' time at the start.)
+            if (slope > 0.95 + (0.15 * Noise.Value(x / 60, z / 60, seed + 43)) && !(h < treeline && m.RoadDistance(x, z) < 30)) return GroundKind.Rock;
             if (h > treeline + 220 && slope > 0.55) return GroundKind.Rock;
             if (h > treeline) return GroundKind.Meadow;
             if (distant && Forest(m, x, z, h, seed) > 0.45 && m.RoadDistance(x, z) > 25) return GroundKind.Forest;
