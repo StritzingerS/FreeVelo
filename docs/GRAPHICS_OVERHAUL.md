@@ -632,9 +632,12 @@ Still only measurable on the phone: frame rate, heat and battery.
   phone), flexbox layout, a text-size setting, `UiLayoutCheck` for overflow, render shots with `"ui": [...]`
   at phone size. Later the same day all menus followed (`HudMenu.cs`: rail and pages; `HudHomePage`,
   `HudGroupPage`, `HudWorkouts`, `HudTrainingPage` with ride detail, `HudDevices`); charts are drawn with
-  `Painter2D` (`Kit.Canvas`). Still IMGUI: the ride HUD, the ride summary, the workout editor, toasts and the
-  friend-request card.
-- Still open (29 Nov 2026): ride HUD, summary and workout editor on UI Toolkit, the owner's camera-feel verdict
+  `Painter2D` (`Kit.Canvas`). The ride summary (`HudSummary.cs`) and the workout editor
+  (`WorkoutEditorView.cs`, timeline drawn with `Painter2D`, labels and grips as elements over it) followed as
+  full-screen views without the rail (render shots: pages `"summary"` and `"editor"`). Still IMGUI: the ride
+  HUD (redrawn every frame, not a menu), toasts and the friend-request card.
+- Still open (29 Nov 2026): the editor's drag & drop and the scrolling pages tried by touch on a phone, the
+  ride HUD on UI Toolkit (if ever), the owner's camera-feel verdict
   from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
   Drawer / BatchRendererGroup / atlasing, tunnels.
 - ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no

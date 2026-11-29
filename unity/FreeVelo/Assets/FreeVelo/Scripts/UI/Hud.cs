@@ -13,9 +13,9 @@ using UnityEngine;
 namespace FreeVelo.UI
 {
     /// <summary>
-    /// FreeVelo user interface (IMGUI with the <see cref="Theme"/> / <see cref="Ui"/> design system), laid out on a
-    /// virtual canvas of 720 units height that is scaled to the screen. Menus: navigation rail on the left with
-    /// Ride, Workouts, Devices and Settings; the 3D rider stays visible beside the content.
+    /// FreeVelo user interface. Menus, ride summary and workout editor are UI Toolkit (HudMenu.cs, <see cref="Kit"/>);
+    /// the ride screen and the overlays are IMGUI with the <see cref="Theme"/> / <see cref="Ui"/> design system, laid
+    /// out on a virtual canvas of 720 units height that is scaled to the screen.
     /// </summary>
     public sealed partial class Hud : MonoBehaviour
     {
@@ -104,25 +104,9 @@ namespace FreeVelo.UI
                 return;
             }
 
-            switch (_ride.State)
-            {
-                case RideState.Riding:
-                    DrawRide();
-                    break;
-                case RideState.Finished:
-                    DrawSummary();
-                    break;
-                default:
-                    if (_page == Page.Editor)
-                    {
-                        if (_editor != null) DrawEditor();
-                        else _page = Page.Workouts;
-                    }
-
-                    // The menus themselves are a UI Toolkit panel (HudMenu.cs); IMGUI only draws the overlays below.
-
-                    break;
-            }
+            // Menus, the ride summary and the workout editor are a UI Toolkit panel (HudMenu.cs); IMGUI draws the
+            // ride screen and the overlays below.
+            if (_ride.State == RideState.Riding) DrawRide();
 
             UiCheck.Modal();
             DrawLoadingScreen(); // fading out
@@ -661,157 +645,5 @@ namespace FreeVelo.UI
             WorkoutProfile(new Rect(graph.x + 16, graph.y + 30, graph.width - 32, graph.height - 42), engine.Workout, false, engine.ElapsedS);
             GUI.Label(new Rect(graph.x + 18, graph.y + 6, 300, 22), $"{Ui.Clock(engine.ElapsedS)} / {Ui.Clock(engine.TotalDurationS)}", Theme.Caption);
         }
-
-        // ------------------------------------------------------------------ summary
-
-        private void DrawSummary()
-        {
-            var s = _ride.Summary;
-            Ui.Rect(_full, new Color(0, 0, 0, 0.45f), 0);
-            float cw = Mathf.Min(900, _w - 80);
-            const int tileCount = 6, cols = 3; // always two full rows
-            // Header (title, FTP result), the stats in the middle (scrolls if the screen is too low for them), and
-            // the two rows of buttons at the bottom: nothing overlaps whatever the ride contains.
-            const float headerH = 108, actionsH = 164;
-            float middleH = (((tileCount + cols - 1) / cols) * 92) + 8 + (s.PowerCurve != null && s.PowerCurve.Count > 0 ? 146 : 0) + SummaryClimbsH(s);
-            float ch = Mathf.Min(_h - 40, headerH + middleH + actionsH);
-            var r = new Rect((_w - cw) / 2f, (_h - ch) / 2f, cw, ch);
-            Ui.Card(r, Theme.Surface, 24);
-            float x = r.x + 32, w = r.width - 64;
-
-            // FTP test result: in the header, right of the title.
-            float ftpW = 0;
-            if (s.EstimatedFtpW.HasValue)
-            {
-                bool changed = s.EstimatedFtpW != AppSettings.FtpW;
-                float aw = changed ? Ui.ButtonWidth(L.Get("apply_short"), true, 44) : 0;
-                var valueStyle = Theme.With(Theme.Value, size: 24);
-                string value = changed
-                    ? $"{s.EstimatedFtpW} W  <size=16><color=#B3BECA>({L.Get("ftp_before")} {AppSettings.FtpW} W)</color></size>"
-                    : $"{s.EstimatedFtpW} W  <size=16><color=#B3BECA>= {L.Get("ftp_current")}</color></size>";
-                float textW = Mathf.Max(valueStyle.CalcSize(new GUIContent(value)).x, 150);
-                ftpW = 58 + textW + (changed ? aw + 24 : 16);
-                var f = new Rect(x + w - ftpW, r.y + 24, ftpW, 64);
-                Ui.Rect(f, Theme.Alpha(Theme.Accent, 0.14f), Theme.RadiusSmall);
-                Ui.DrawIcon(new Rect(f.x + 16, f.center.y - 13, 26, 26), Icon.Target, Theme.Accent);
-                GUI.Label(new Rect(f.x + 54, f.y + 8, textW, 18), L.Get("new_ftp").ToUpperInvariant(), Theme.Overline);
-                GUI.Label(new Rect(f.x + 54, f.y + 26, textW + 4, 32), value, valueStyle);
-                if (changed && Ui.Button(new Rect(f.xMax - 10 - aw, f.y + 10, aw, 44), L.Get("apply_short"), ButtonKind.Primary, Icon.Check))
-                {
-                    AppSettings.FtpW = s.EstimatedFtpW.Value;
-                    HistoryStore.RecordFtp(s.EstimatedFtpW.Value, "test");
-                    Ui.Toast("✓ FTP " + AppSettings.FtpW + " W");
-                }
-            }
-
-            float titleW = w - 68 - (ftpW > 0 ? ftpW + 16 : 0);
-            Ui.Rect(new Rect(x, r.y + 30, 52, 52), Theme.Alpha(Theme.Success, 0.18f), 26);
-            Ui.DrawIcon(new Rect(x + 13, r.y + 43, 26, 26), Icon.Check, Theme.Success);
-            GUI.Label(new Rect(x + 68, r.y + 26, titleW, 36), L.Get("ride_complete"), Clip(Theme.With(Theme.H1)));
-            GUI.Label(new Rect(x + 68, r.y + 62, titleW, 24), s.Title, Clip(Theme.With(Theme.BodyMuted)));
-
-            // Middle: scrolls when it is taller than the room between header and buttons.
-            var middle = new Rect(x, r.y + headerH, w, ch - headerH - actionsH);
-            bool scroll = middleH > middle.height + 0.5f;
-            float mx = x, y = middle.y;
-            if (scroll)
-            {
-                Ui.BeginScroll(1900, middle, middleH);
-                mx = 0;
-                y = 0;
-            }
-
-            // Stat tiles: the ride (time, distance, elevation), then the effort (power, calories, heart rate).
-            var tiles = new List<(string Label, string Value)>
-            {
-                (L.Get("time"), Ui.Clock(s.DurationS)),
-                (L.Get("distance"), $"{s.DistanceM / 1000:0.00} km"),
-                (L.Get("ascent"), $"{s.AscentM:0} m"),
-                (L.Get("avg_power"), $"{s.AvgPowerW:0} W"),
-                (L.Get("calories"), $"{s.Kcal:0} kcal"),
-                s.AvgHeartRate.HasValue
-                    ? (L.Get("avg_hr"), $"{s.AvgHeartRate:0} bpm")
-                    : (L.Get("max_power"), $"{s.MaxPowerW ?? 0} W"),
-            };
-            float tw = (w - (12 * (cols - 1))) / cols;
-            for (int i = 0; i < tiles.Count; i++)
-            {
-                var t = new Rect(mx + ((i % cols) * (tw + 12)), y + ((i / cols) * 92), tw, 80);
-                Ui.Rect(t, Theme.Surface2, Theme.RadiusSmall);
-                GUI.Label(new Rect(t.x + 16, t.y + 12, t.width - 32, 18), tiles[i].Label.ToUpperInvariant(), Theme.Overline);
-                GUI.Label(new Rect(t.x + 16, t.y + 32, t.width - 32, 40), tiles[i].Value, Theme.With(Theme.Value, size: 28));
-            }
-
-            y += (((tiles.Count + cols - 1) / cols) * 92) + 8;
-
-            // Power curve as bars
-            if (s.PowerCurve != null && s.PowerCurve.Count > 0)
-            {
-                GUI.Label(new Rect(mx, y, 300, 18), L.Get("power_curve").ToUpperInvariant(), Theme.Overline);
-                var curve = s.PowerCurve.ToList();
-                double max = curve.Max(kv => kv.Value);
-                float bw = (w - (10 * (curve.Count - 1))) / curve.Count; // bars share the full width
-                for (int i = 0; i < curve.Count; i++)
-                {
-                    float h = 14 + (float)(curve[i].Value / max) * 50;
-                    var b = new Rect(mx + (i * (bw + 10)), y + 116 - h, bw, h);
-                    Ui.Rect(b, ZoneColor(curve[i].Value, AppSettings.FtpW), 6);
-                    GUI.Label(new Rect(b.x, b.y - 22, bw, 20), $"{curve[i].Value:0}", Theme.With(Theme.Caption, Theme.Text, 14, TextAnchor.MiddleCenter));
-                    GUI.Label(new Rect(b.x, y + 118, bw, 20), FormatDuration(curve[i].Key), Theme.With(Theme.Caption, size: 13, anchor: TextAnchor.MiddleCenter));
-                }
-
-                y += 146;
-            }
-
-            DrawSummaryClimbs(s, mx, y, w);
-            if (scroll) Ui.EndScroll(1900, middle, middleH);
-
-            // Buttons. Row 1: what to do with the file, sharing the full width. Row 2: Garmin on the left, "Done"
-            // (the main action) on the right.
-            const float bh = 56, gap = 12;
-            float row1 = r.yMax - 24 - bh - gap - bh, row2 = r.yMax - 24 - bh;
-            bool hasFile = !string.IsNullOrEmpty(s.FitPath);
-            if (hasFile)
-            {
-                float w1 = Ui.ButtonWidth(L.Get("share"), true, bh), w2 = Ui.ButtonWidth(L.Get("save_downloads"), true, bh);
-                // Wide enough for each of its states (upload / uploading / view), so the button never changes size.
-                float w3 = Mathf.Max(Ui.ButtonWidth(L.Get("strava_uploading"), true, bh),
-                    Mathf.Max(Ui.ButtonWidth(L.Get("strava_upload"), true, bh), Ui.ButtonWidth(L.Get("strava_view"), true, bh)));
-                // Stretch (or, on narrow screens, shrink) the three so the row is exactly as wide as the card's content.
-                float k = (w - (2 * gap)) / (w1 + w2 + w3);
-                w1 *= k;
-                w2 *= k;
-                w3 = w - (2 * gap) - w1 - w2;
-                if (Ui.Button(new Rect(x, row1, w1, bh), L.Get("share"), ButtonKind.Secondary, Icon.Share)) Ui.Toast(FileActions.Share(s.FitPath, L.Get("share")));
-                if (Ui.Button(new Rect(x + w1 + gap, row1, w2, bh), L.Get("save_downloads"), ButtonKind.Secondary, Icon.Download)) Ui.Toast(FileActions.SaveToDownloads(s.FitPath));
-                DrawSummaryStravaButton(new Rect(x + w1 + w2 + (2 * gap), row1, w3, bh), s.FitPath, s.Title);
-
-                // Garmin has no upload for individuals: save the FIT file to Downloads and open Garmin Connect's import page.
-                float gw = Mathf.Min(Ui.ButtonWidth(L.Get("garmin_open_import"), true, bh), w - 200 - gap);
-                if (Ui.Button(new Rect(x, row2, gw, bh), L.Get("garmin_open_import"), ButtonKind.Secondary, Icon.Share))
-                {
-                    string saved = FileActions.SaveToDownloads(s.FitPath);
-                    if (saved.StartsWith("✗")) Ui.Toast(saved);
-                    else
-                    {
-                        Ui.Toast(string.Format(L.Get("garmin_import_hint"), System.IO.Path.GetFileName(s.FitPath)));
-                        Application.OpenURL(GarminImportPage);
-                    }
-                }
-            }
-
-            if (Ui.Button(new Rect(x + w - 200, row2, 200, bh), L.Get("done"), ButtonKind.Primary, Icon.Check))
-            {
-                _ride.Close();
-                Navigate(Page.Home);
-            }
-        }
-
-        /// <summary>Garmin Connect's page for uploading activity files (manual import).</summary>
-        private const string GarminImportPage = "https://connect.garmin.com/app/import-data";
-
-        private static string FormatDuration(int seconds) => seconds < 60 ? $"{seconds}s" : seconds < 3600 ? $"{seconds / 60}m" : $"{seconds / 3600}h";
-
-        private static string FormatTime(double seconds) => Ui.Clock(seconds);
     }
 }

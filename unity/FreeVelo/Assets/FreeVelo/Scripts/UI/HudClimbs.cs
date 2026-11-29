@@ -64,28 +64,6 @@ namespace FreeVelo.UI
 
         // ------------------------------------------------------------------ summary and history
 
-        /// <summary>Height of the climb results in the ride summary.</summary>
-        private static float SummaryClimbsH(RideSummary s) => s.Climbs != null && s.Climbs.Count > 0 ? (s.Climbs.Count * 60) + 12 : 0;
-
-        private float DrawSummaryClimbs(RideSummary s, float x, float y, float w)
-        {
-            if (s.Climbs == null || s.Climbs.Count == 0) return y;
-            var records = ClimbRecords();
-            foreach (var c in s.Climbs)
-            {
-                var row = new Rect(x, y, w, 52);
-                Ui.Rect(row, Theme.Alpha(Theme.Accent, 0.14f), Theme.RadiusSmall);
-                Ui.DrawIcon(new Rect(row.x + 16, row.center.y - 13, 26, 26), Icon.Timer, Theme.Accent);
-                GUI.Label(new Rect(row.x + 54, row.y, w - 300, row.height), $"{c.name}: <b>{Ui.Clock(c.timeS)}</b>", Theme.Body);
-                // The ride may or may not be in the history already: the best is this time or a slower one.
-                bool best = !records.TryGetValue(c.id, out var rec) || c.timeS <= rec.BestS + 0.05;
-                if (best) GUI.Label(new Rect(row.xMax - 260, row.y, 244, row.height), L.Get("new_best"), Theme.With(Theme.H3, Theme.Success, 17, TextAnchor.MiddleRight));
-                y += 60;
-            }
-
-            return y + 12;
-        }
-
         /// <summary>Climbs of a stored ride, for the detail page's subtitle.</summary>
         private static string ClimbsText(RideRecord r) =>
             r.climbs == null || r.climbs.Length == 0 ? "" : " · " + string.Join(" · ", r.climbs.Select(c => $"{c.name} {Ui.Clock(c.timeS)}"));

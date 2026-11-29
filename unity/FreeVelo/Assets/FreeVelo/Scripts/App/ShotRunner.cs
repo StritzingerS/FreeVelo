@@ -82,7 +82,10 @@ namespace FreeVelo.App
             /// <summary>Menu page: settings, devices, workouts, training, group, home, ridedetail.</summary>
             public string page = "settings";
 
-            /// <summary>Settings category (0 profile … 4 app), or the tab of the workouts (0–2) and training (0 plan, 1 history) pages.</summary>
+            /// <summary>
+            /// Settings category (0 profile … 4 app), or the tab of the workouts (0–2) and training (0 plan, 1 history)
+            /// pages; "summary": 0 FTP test, 1 climbs, 2 short free ride; "editor": 0 a block selected, 1 inside the intervals, 2 none, 3 the intervals selected, 4 a ramp.
+            /// </summary>
             public int category;
 
             public int width = 2400;
@@ -278,6 +281,7 @@ namespace FreeVelo.App
             }
 
             L.Stretch = false;
+            hud.ShotDone();
             if (AppSettings.Language != oldLang) AppSettings.Language = oldLang;
             if (AppSettings.TextSize != oldTextSize) AppSettings.TextSize = oldTextSize;
         }

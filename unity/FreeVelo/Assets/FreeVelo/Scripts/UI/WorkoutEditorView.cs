@@ -1,16 +1,19 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FreeVelo.App;
 using FreeVelo.Core.Ui;
 using FreeVelo.Core.Workouts;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace FreeVelo.UI
 {
     /// <summary>
-    /// Workout editor screen: zone palette (tap to add after the selection, or drag onto the timeline), timeline
-    /// with drag &amp; drop (drag a block to move it, its top edge to change power, its right edge to change
-    /// duration), panel with fine adjustment for the selected block, undo/redo, save.
+    /// Workout editor screen (UI Toolkit): zone palette (tap to add after the selection, or drag onto the timeline),
+    /// timeline with drag &amp; drop (drag a block to move it, its top edge to change power, its right edge to change
+    /// duration), panel with fine adjustment for the selected block, undo/redo, save. The page scrolls when the
+    /// screen is low; while a finger drags on the palette or the timeline it stays put.
     /// </summary>
     public sealed partial class Hud
     {
@@ -27,12 +30,8 @@ namespace FreeVelo.UI
         }
 
         private WorkoutEditor _editor;
-        private int _statsFrame = -1;
-        private double _statsTss;
-        private bool _statsDirty;
         private bool _editingBuiltIn;
         private string _editorName;
-        private string _editorMessage;
         private bool _confirmDiscard;
         private Gesture _gesture;
         private int _gestureIndex;
@@ -42,6 +41,12 @@ namespace FreeVelo.UI
         private int _paletteItem;
         private int _dropIndex = -1;
         private readonly List<(int Index, Rect Rect)> _blockRects = new List<(int, Rect)>();
+
+        private VisualElement _timeline;
+        private VisualElement _timelineCanvas;
+        private VisualElement _timelineOverlay;
+        private ScrollView _editorScroll;
+        private Vector2 _editorScrollHeld;
 
         // Zone palette: label key, % FTP (middle of the Coggan zone).
         private static readonly (string Label, double Percent)[] Palette =
@@ -56,9 +61,8 @@ namespace FreeVelo.UI
         private const int FreeItem = 7;
         private const int IntervalItem = 8;
 
-        private static GUIStyle _tinyCenterStyle;
-
-        private static GUIStyle TinyCenter => _tinyCenterStyle ??= Theme.With(Theme.Caption, Theme.Text, 14, TextAnchor.MiddleCenter);
+        /// <summary>Height of the timeline (dp).</summary>
+        private const float TimelineH = 190;
 
         private void OpenEditor(Workout workout, bool builtIn)
         {
@@ -67,9 +71,9 @@ namespace FreeVelo.UI
                 : WorkoutEditor.CreateNew(L.Get("new_workout"), AppSettings.FtpW);
             _editingBuiltIn = builtIn;
             _editorName = _editor.Workout.Name.Get(AppSettings.Language);
-            _editorMessage = null;
             _confirmDiscard = false;
             _gesture = Gesture.None;
+            _dropIndex = -1;
             _editor.Selected = _editor.Blocks.Count > 0 ? 0 : -1;
             _page = Page.Editor;
         }
@@ -80,25 +84,24 @@ namespace FreeVelo.UI
             _page = Page.Workouts;
         }
 
-        private void DrawEditor()
+        // ------------------------------------------------------------------ screen
+
+        private void BuildEditor(VisualElement screen, Binder b)
         {
             var ed = _editor;
-            ed.FtpW = AppSettings.FtpW;
+            screen.AddToClassList("fv-fullscreen--opaque");
+            _editorScroll = NewScroll("fv-page");
+            _editorScroll.contentContainer.AddToClassList("fv-page-content");
+            screen.Add(_editorScroll);
+            var page = _editorScroll.contentContainer;
 
-            // TSS and the unsaved state need the whole workout: once per frame, not for every input event.
-            if (_statsFrame != Time.frameCount)
-            {
-                _statsFrame = Time.frameCount;
-                _statsTss = ed.EstimatedTss();
-                _statsDirty = ed.IsDirty;
-            }
+            // The FTP may change in the settings while the editor is open (not really, but the stats follow it).
+            b.Add(() => ed.FtpW = AppSettings.FtpW);
 
-            Ui.Rect(_full, Theme.Alpha(Theme.Background, 0.94f), 0);
-            var area = new Rect(28, 20, _w - 56, _h - 40);
-
-            // ---- top bar: close, name, undo/redo, unit, save
-            float x = area.x, y = area.y;
-            if (Ui.IconButton(new Rect(x, y, 52, 52), _confirmDiscard ? Icon.Undo : Icon.ChevronLeft, _confirmDiscard ? ButtonKind.Danger : ButtonKind.Secondary))
+            // ---- top bar: back, name, undo / redo, unit, save
+            var bar = new VisualElement();
+            bar.AddToClassList("fv-editor-bar");
+            var back = Kit.Dynamic(b, () => _confirmDiscard.ToString(), (box, _) => box.Add(Kit.Button(null, null, () =>
             {
                 if (!ed.IsDirty || _confirmDiscard)
                 {
@@ -108,81 +111,103 @@ namespace FreeVelo.UI
 
                 _confirmDiscard = true;
                 Ui.Toast(L.Get("discard_hint"));
-            }
+                b.Run();
+            }, () => _confirmDiscard ? ButtonKind.Danger : ButtonKind.Secondary, _confirmDiscard ? Icon.Undo : Icon.ChevronLeft)));
+            bar.Add(back);
 
-            string name = Ui.TextField(new Rect(x + 64, y, Mathf.Clamp(area.width - 760, 240, 460), 52), _editorName, 60);
-            if (name != _editorName)
+            // Any other tap: the back button no longer discards.
+            screen.RegisterCallback<PointerDownEvent>(e =>
             {
-                _editorName = name;
-                ed.Rename(name);
-            }
+                if (_confirmDiscard && !IsInside(e.target as VisualElement, back)) _confirmDiscard = false;
+            }, TrickleDown.TrickleDown);
 
-            float bx = area.xMax;
-            float sw = Ui.ButtonWidth(L.Get("save"), true);
-            bx -= sw;
-            if (Ui.Button(new Rect(bx, y, sw, 52), L.Get("save"), ButtonKind.Primary, Icon.Check)) SaveEditor(asCopy: false);
-            if (_editingBuiltIn)
+            var name = Kit.Input(_editorName, 60, L.Get("name"));
+            name.AddToClassList("fv-editor-name");
+            name.RegisterValueChangedCallback(e =>
             {
-                float cw = Ui.ButtonWidth(L.Get("save_copy"), true);
-                bx -= cw + 10;
-                if (Ui.Button(new Rect(bx, y, cw, 52), L.Get("save_copy"), ButtonKind.Secondary, Icon.Copy)) SaveEditor(asCopy: true);
-            }
+                _editorName = e.newValue;
+                ed.Rename(e.newValue);
+            });
+            b.Add(() =>
+            {
+                if (name.focusController?.focusedElement != name && name.value != _editorName) name.SetValueWithoutNotify(_editorName);
+            });
+            bar.Add(name);
 
-            bool watts = UsesWatts(ed.Workout);
-            bx -= 140;
-            int unit = Ui.Segmented(new Rect(bx, y, 130, 52), new[] { "%", "W" }, watts ? 1 : 0);
-            if ((unit == 1) != watts) ed.SetUnit(unit == 1);
-            bx -= 62;
-            if (Ui.IconButton(new Rect(bx, y, 52, 52), Icon.Redo, ButtonKind.Secondary, ed.CanRedo)) ed.Redo();
-            bx -= 60;
-            if (Ui.IconButton(new Rect(bx, y, 52, 52), Icon.Undo, ButtonKind.Secondary, ed.CanUndo)) ed.Undo();
+            // One wrapping row (no nested wrapping rows: their height came out wrong when both wrapped).
+            bar.Add(Kit.Button(b, null, ed.Undo, null, Icon.Undo, () => ed.CanUndo));
+            bar.Add(Kit.Button(b, null, ed.Redo, null, Icon.Redo, () => ed.CanRedo));
+            var unit = Kit.Segmented(b, new[] { "%", "W" }, () => UsesWatts(ed.Workout) ? 1 : 0, i => ed.SetUnit(i == 1));
+            unit.AddToClassList("fv-seg--unit");
+            bar.Add(unit);
+            bar.Add(Kit.Dynamic(b, () => _editingBuiltIn.ToString(), (box, bb) =>
+            {
+                if (_editingBuiltIn) box.Add(Kit.Button(bb, () => L.Get("save_copy"), () => SaveEditor(asCopy: true), null, Icon.Copy));
+                box.Add(Kit.Button(bb, () => L.Get("save"), () => SaveEditor(asCopy: false), () => ButtonKind.Primary, Icon.Check));
+            }, "fv-row fv-editor-saves"));
+            page.Add(bar);
 
             // ---- stats chips
-            y += 66;
-            float cx = x;
-            cx += Ui.Chip(new Rect(cx, y, 0, 32), Ui.Clock(ed.Workout.TotalDurationS), Theme.Info, Icon.Timer) + 8;
-            cx += Ui.Chip(new Rect(cx, y, 0, 32), $"TSS {_statsTss:0}", Theme.Accent, Icon.Bolt) + 8;
-            cx += Ui.Chip(new Rect(cx, y, 0, 32), $"FTP {ed.FtpW} W", Theme.Muted) + 8;
-            if (_statsDirty) Ui.Chip(new Rect(cx, y, 0, 32), L.Get("unsaved"), Theme.Warning, Icon.Edit);
-            if (!string.IsNullOrEmpty(_editorMessage))
+            page.Add(Kit.Dynamic(b, () => $"{ed.Workout.TotalDurationS}|{ed.EstimatedTss():0}|{ed.FtpW}|{ed.IsDirty}", (box, _) =>
             {
-                Ui.Toast(_editorMessage);
-                _editorMessage = null;
-            }
+                box.Add(Kit.Chip(Ui.Clock(ed.Workout.TotalDurationS), Theme.Info, Icon.Timer));
+                box.Add(Kit.Chip($"TSS {ed.EstimatedTss():0}", Theme.Accent, Icon.Bolt));
+                box.Add(Kit.Chip($"FTP {ed.FtpW} W", Theme.Muted));
+                if (ed.IsDirty) box.Add(Kit.Chip(L.Get("unsaved"), Theme.Warning, Icon.Edit));
+            }, "fv-chips"));
 
             // ---- palette
-            y += 46;
-            var paletteRects = new List<Rect>();
-            int items = ed.OpenRepeat != null ? 8 : 9;
-            float pw = Mathf.Min(124, (area.width - (10 * (items - 1))) / items);
-            for (int i = 0; i < items; i++)
+            page.Add(Kit.Dynamic(b, () => $"{ed.OpenRepeat != null}|{AppSettings.FtpW}", (box, bb) =>
             {
-                var r = new Rect(x + (i * (pw + 10)), y, pw, 60);
-                paletteRects.Add(r);
-                DrawPaletteItem(r, i);
-            }
+                int items = ed.OpenRepeat != null ? 8 : 9;
+                for (int i = 0; i < items; i++) box.Add(PaletteItem(bb, b, i));
+            }, "fv-palette"));
 
-            // ---- breadcrumb inside a repeat block / hint
-            y += 72;
-            if (ed.OpenRepeat != null)
+            // ---- inside a repeat block: what is being edited and "done"; otherwise how the editor works
+            page.Add(Kit.Dynamic(b, () => (ed.OpenRepeat != null).ToString(), (box, bb) =>
             {
-                Ui.Chip(new Rect(x, y, 0, 34), $"{L.Get("intervals")} ×{ed.OpenRepeat.Count} — {L.Get("editing_intervals")}", Theme.Accent, Icon.Reset);
-                if (Ui.Button(new Rect(area.xMax - 160, y - 6, 160, 44), L.Get("done"), ButtonKind.Primary, Icon.Check)) ed.CloseRepeat();
-            }
-            else
-            {
-                GUI.Label(new Rect(x, y, area.width, 30), L.Get("editor_hint"), Theme.Caption);
-            }
+                if (ed.OpenRepeat == null)
+                {
+                    box.Add(Kit.Text(L.Get("editor_hint"), "fv-hint"));
+                    return;
+                }
+
+                var row = Kit.Row("fv-editor-crumb");
+                var icon = Kit.IconImage(Icon.Reset);
+                icon.style.unityBackgroundImageTintColor = Theme.Accent;
+                row.Add(icon);
+                row.Add(Kit.Text($"{L.Get("intervals")} ×{ed.OpenRepeat.Count} — {L.Get("editing_intervals")}", "fv-body fv-accent fv-grow fv-gap-left"));
+                row.Add(Kit.Button(bb, () => L.Get("done"), ed.CloseRepeat, () => ButtonKind.Primary, Icon.Check));
+                box.Add(row);
+            }, "fv-editor-hint"));
 
             // ---- timeline
-            y += 44;
-            var timeline = new Rect(x, y, area.width, 200);
-            Ui.Card(timeline);
-            DrawTimeline(timeline);
-            HandleEditorInput(timeline, paletteRects);
+            _timeline = new VisualElement();
+            _timeline.AddToClassList("fv-timeline");
+            _timeline.style.height = TimelineH;
+            _timelineCanvas = Kit.Canvas((p, _) => DrawTimeline(p), "fv-timeline-layer");
+            _timelineOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
+            _timelineOverlay.AddToClassList("fv-timeline-layer");
+            _timeline.Add(_timelineCanvas);
+            _timeline.Add(_timelineOverlay);
+            RegisterTimelineInput(b);
+            _timeline.RegisterCallback<GeometryChangedEvent>(_ => RefreshTimeline());
+            b.Add(RefreshTimeline);
+            page.Add(_timeline);
 
-            // ---- selected block panel
-            DrawBlockPanel(new Rect(x, timeline.yMax + 12, area.width, area.yMax - timeline.yMax - 12));
+            // ---- selected block
+            page.Add(Kit.Dynamic(b, () => $"{ed.Selected}|{ed.SelectedBlock?.GetType().Name}|{ed.OpenDepth}|{UsesWatts(ed.Workout)}|{ed.Blocks.Count}",
+                (box, bb) => BuildBlockPanel(box, bb), "fv-card fv-editor-panel"));
+        }
+
+        private static bool IsInside(VisualElement e, VisualElement parent)
+        {
+            for (; e != null; e = e.parent)
+            {
+                if (e == parent) return true;
+            }
+
+            return false;
         }
 
         private void SaveEditor(bool asCopy)
@@ -191,7 +216,7 @@ namespace FreeVelo.UI
             var workout = _editor.Workout;
             if (workout.Blocks.Count == 0)
             {
-                _editorMessage = "✗ " + L.Get("empty_workout");
+                Ui.Toast("✗ " + L.Get("empty_workout"));
                 return;
             }
 
@@ -207,7 +232,7 @@ namespace FreeVelo.UI
             library.Save(WorkoutFiles.Clone(workout));
             _editor.MarkSaved();
             _confirmDiscard = false;
-            _editorMessage = "✓ " + L.Get("saved");
+            Ui.Toast("✓ " + L.Get("saved"));
         }
 
         private static bool UsesWatts(Workout w) => Targets(w.Blocks).Any(t => t.Unit == TargetUnit.Watts);
@@ -230,39 +255,78 @@ namespace FreeVelo.UI
             }
         }
 
-        private void DrawPaletteItem(Rect r, int item)
+        // ------------------------------------------------------------------ palette
+
+        private VisualElement PaletteItem(Binder bb, Binder b, int item)
         {
-            bool dragging = _gesture == Gesture.Palette && _paletteItem == item;
-            Color color;
-            string title, sub;
-            Icon? icon = null;
+            var tile = new VisualElement();
+            tile.AddToClassList("fv-palette-item");
             if (item < Palette.Length)
             {
-                color = ZoneColor(PalettePercent(item) / 100.0 * AppSettings.FtpW, AppSettings.FtpW);
-                title = Palette[item].Label;
-                sub = $"{PalettePercent(item):0} %";
+                tile.style.backgroundColor = ZoneColor(PalettePercent(item) / 100.0 * AppSettings.FtpW, AppSettings.FtpW);
+                tile.Add(Kit.Text(Palette[item].Label, "fv-palette-title"));
+                tile.Add(Kit.Text($"{PalettePercent(item):0} %", "fv-palette-sub"));
             }
             else
             {
-                color = Theme.Surface3;
-                title = item == RampItem ? L.Get("ramp") : item == FreeItem ? L.Get("free") : L.Get("intervals");
-                sub = null;
-                icon = item == RampItem ? Icon.Route : item == FreeItem ? Icon.Bike : Icon.Reset;
+                tile.AddToClassList("fv-palette-item--other");
+                tile.Add(Kit.IconImage(item == RampItem ? Icon.Route : item == FreeItem ? Icon.Bike : Icon.Reset));
+                tile.Add(Kit.Text(item == RampItem ? L.Get("ramp") : item == FreeItem ? L.Get("free") : L.Get("intervals"), "fv-palette-sub fv-one-line"));
             }
 
-            Ui.Rect(r, Theme.Alpha(color, dragging ? 0.4f : 1f), Theme.RadiusSmall);
-            bool dark = item < Palette.Length;
-            var textColor = dark ? Theme.Background : Theme.Text;
-            if (icon.HasValue)
+            bb.Add(() => tile.EnableInClassList("fv-palette-item--dragging", _gesture == Gesture.Palette && _paletteItem == item));
+
+            tile.RegisterCallback<PointerDownEvent>(e =>
             {
-                Ui.DrawIcon(new Rect(r.center.x - 11, r.y + 8, 22, 22), icon.Value, textColor);
-                GUI.Label(new Rect(r.x, r.y + 32, r.width, 22), title, Theme.With(Theme.Caption, textColor, 14, TextAnchor.MiddleCenter));
-            }
-            else
+                if (_gesture != Gesture.None || _editor == null) return;
+                _gesture = Gesture.PendingPalette;
+                _paletteItem = item;
+                _gestureStart = e.position;
+                HoldScroll(true);
+                tile.CapturePointer(e.pointerId);
+                e.StopPropagation();
+            });
+            tile.RegisterCallback<PointerMoveEvent>(e =>
             {
-                GUI.Label(new Rect(r.x, r.y + 6, r.width, 26), title, Theme.With(Theme.H3, textColor, 19, TextAnchor.MiddleCenter));
-                GUI.Label(new Rect(r.x, r.y + 32, r.width, 20), sub, Theme.With(Theme.Caption, textColor, 15, TextAnchor.MiddleCenter));
-            }
+                if (!tile.HasPointerCapture(e.pointerId)) return;
+                HoldScroll(false);
+                var before = _gesture;
+                UpdateGesture(_timeline.worldBound, e.position);
+                if (before != _gesture) b.Run();
+                else RefreshTimeline();
+                e.StopPropagation();
+            });
+            tile.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (!tile.HasPointerCapture(e.pointerId)) return;
+                tile.ReleasePointer(e.pointerId);
+                FinishGesture(_timeline.worldBound, e.position);
+                b.Run();
+                e.StopPropagation();
+            });
+            tile.RegisterCallback<PointerCaptureOutEvent>(_ => CancelGesture(b, Gesture.PendingPalette, Gesture.Palette));
+            return tile;
+        }
+
+        /// <summary>
+        /// While a finger drags on the palette or the timeline the page must not scroll with it: the offset from the
+        /// start of the drag is put back.
+        /// </summary>
+        private void HoldScroll(bool start)
+        {
+            if (_editorScroll == null) return;
+            if (start) _editorScrollHeld = _editorScroll.scrollOffset;
+            else if (_editorScroll.scrollOffset != _editorScrollHeld) _editorScroll.scrollOffset = _editorScrollHeld;
+        }
+
+        /// <summary>The pointer was taken away mid-gesture (another touch, the app paused): nothing happens.</summary>
+        private void CancelGesture(Binder b, params Gesture[] kinds)
+        {
+            if (!kinds.Contains(_gesture)) return;
+            if (_gesture == Gesture.Duration || _gesture == Gesture.Power || _gesture == Gesture.PowerRampEnd) _editor?.EndGesture();
+            _gesture = Gesture.None;
+            _dropIndex = -1;
+            b.Run();
         }
 
         // ------------------------------------------------------------------ timeline
@@ -271,124 +335,175 @@ namespace FreeVelo.UI
         {
             if ((_gesture == Gesture.Duration || _gesture == Gesture.Power || _gesture == Gesture.PowerRampEnd) && _gestureSecondsPerPx > 0) return _gestureSecondsPerPx;
             int total = Mathf.Max(60, _editor.Blocks.Sum(BlockSeconds));
-            return total / (timeline.width - 20);
+            return total / Mathf.Max(1, timeline.width - 20);
         }
 
         /// <summary>Width of a block on the timeline: repeat blocks show their children once.</summary>
         private static int BlockSeconds(WorkoutBlock b) => b is RepeatBlock r ? r.Blocks.Sum(c => c.TotalDurationS) : b.TotalDurationS;
 
-        private float PercentToY(Rect t, double percent) => t.yMax - 8 - (Mathf.Clamp((float)percent, 0, 170) / 170f * (t.height - 36));
+        private static float PercentToY(Rect t, double percent) => t.yMax - 8 - (Mathf.Clamp((float)percent, 0, 170) / 170f * (t.height - 36));
 
-        private void DrawTimeline(Rect t)
+        /// <summary>Where each block is (panel coordinates, like the pointer events).</summary>
+        private void LayoutBlocks(Rect t)
         {
-            var ed = _editor;
-            int ftp = ed.FtpW;
+            _blockRects.Clear();
             float spp = SecondsPerPx(t);
             float x = t.x + 10;
-            _blockRects.Clear();
-
-            // 100 % FTP line
-            var old = GUI.color;
-            GUI.color = Theme.Out(new Color(1, 1, 1, 0.25f));
-            float ftpY = PercentToY(t, 100);
-            GUI.DrawTexture(new Rect(t.x + 4, ftpY, t.width - 8, 1), Texture2D.whiteTexture);
-            GUI.color = old;
-            GUI.Label(new Rect(t.xMax - 60, ftpY - 20, 50, 18), "FTP", Theme.With(Theme.Caption, size: 13));
-
-            for (int i = 0; i < ed.Blocks.Count; i++)
+            for (int i = 0; i < _editor.Blocks.Count; i++)
             {
-                var block = ed.Blocks[i];
-                float width = Mathf.Max(14, BlockSeconds(block) / spp);
-                var rect = new Rect(x, t.y + 6, width, t.height - 12);
-                _blockRects.Add((i, rect));
-                bool dragged = _gesture == Gesture.Move && _gestureIndex == i;
-                GUI.color = dragged ? new Color(1, 1, 1, 0.35f) : Color.white;
-                DrawBlock(t, rect, block, ftp);
-                GUI.color = Color.white;
+                float width = Mathf.Max(14, BlockSeconds(_editor.Blocks[i]) / spp);
+                _blockRects.Add((i, new Rect(x, t.y + 6, width, t.height - 12)));
+                x += width;
+            }
+        }
 
-                if (i == ed.Selected)
+        private void RefreshTimeline()
+        {
+            if (_timeline == null || _editor == null) return;
+            var t = _timeline.worldBound;
+            if (t.width < 2) return;
+            _timelineCanvas.MarkDirtyRepaint();
+            LayoutBlocks(t);
+
+            // Texts and handles over the drawing (Painter2D draws no text).
+            var overlay = _timelineOverlay;
+            overlay.Clear();
+            int ftp = _editor.FtpW;
+            float ftpY = PercentToY(t, 100) - t.y;
+            TimelineLabel(overlay, "FTP", t.width - 60, ftpY - 20, 50, "fv-timeline-axis");
+            foreach (var (index, rect) in _blockRects)
+            {
+                var block = _editor.Blocks[index];
+                float bx = rect.x - t.x, bw = rect.width;
+                switch (block)
                 {
-                    Ui.Outline(new Rect(rect.x - 2, t.y + 4, rect.width + 4, t.height - 8), Theme.Text, 3, 8);
-                    DrawHandles(t, rect, block);
+                    case SteadyBlock s:
+                        PowerLabel(s.Target.ToPercent(ftp), s.Target.ToPercent(ftp));
+                        break;
+                    case RampBlock r:
+                        PowerLabel(r.From.ToPercent(ftp), r.To.ToPercent(ftp));
+                        break;
+                    case FreeRideBlock f:
+                        TimelineLabel(overlay, f.IsMaxEffort ? "MAX" : L.Get("free"), bx, PercentToY(t, 75) - t.y - 24, bw);
+                        break;
+                    case RepeatBlock rep:
+                        TimelineLabel(overlay, $"×{rep.Count}", bx, 12, bw);
+                        break;
                 }
 
-                x += width;
+                if (bw > 46) TimelineLabel(overlay, Ui.Clock(block.TotalDurationS), bx, t.height - 30, bw);
+
+                if (index == _editor.Selected)
+                {
+                    foreach (var h in Handles(t, rect, block))
+                    {
+                        var knob = new VisualElement { pickingMode = PickingMode.Ignore };
+                        knob.AddToClassList("fv-knob");
+                        knob.style.left = Mathf.Clamp(h.Rect.center.x - t.x, 12, t.width - 12) - 12;
+                        knob.style.top = Mathf.Clamp(h.Rect.center.y - t.y, 12, t.height - 12) - 12;
+                        overlay.Add(knob);
+                    }
+                }
+
+                void PowerLabel(double from, double to)
+                {
+                    // Above the grip when the block is selected.
+                    float lift = index == _editor.Selected ? 38 : 24;
+                    if (bw > 40) TimelineLabel(overlay, PowerText(from, to), bx, PercentToY(t, Math.Max(from, to)) - t.y - lift, bw);
+                }
+            }
+        }
+
+        private static void TimelineLabel(VisualElement parent, string text, float x, float y, float width, string classes = "fv-timeline-label")
+        {
+            var label = Kit.Text(text, classes);
+            label.style.left = x;
+            label.style.top = Mathf.Max(2, y);
+            label.style.width = width;
+            parent.Add(label);
+        }
+
+        private void DrawTimeline(Painter2D p)
+        {
+            if (_editor == null) return;
+            var t = _timeline.worldBound;
+            int ftp = _editor.FtpW;
+            Rect Local(Rect r) => new Rect(r.x - t.x, r.y - t.y, r.width, r.height);
+            float Y(double percent) => PercentToY(t, percent) - t.y;
+            float bottom = t.height - 8;
+
+            Kit.FillRect(p, new Rect(4, Y(100), t.width - 8, 1), new Color(1, 1, 1, 0.25f));
+
+            foreach (var (index, rect) in _blockRects)
+            {
+                if (index >= _editor.Blocks.Count) break;
+                var block = _editor.Blocks[index];
+                var r = Local(rect);
+                float alpha = _gesture == Gesture.Move && _gestureIndex == index ? 0.35f : 1f;
+                switch (block)
+                {
+                    case SteadyBlock s: Bar(r.x, r.width, s.Target.ToPercent(ftp), s.Target.ToPercent(ftp)); break;
+                    case RampBlock rb: Bar(r.x, r.width, rb.From.ToPercent(ftp), rb.To.ToPercent(ftp)); break;
+                    case FreeRideBlock _: Free(r.x + 1, r.width - 2); break;
+                    case RepeatBlock rep:
+                    {
+                        float cx = r.x;
+                        float scale = r.width / Mathf.Max(1, rep.Blocks.Sum(c => c.TotalDurationS));
+                        foreach (var child in rep.Blocks)
+                        {
+                            float w = child.TotalDurationS * scale;
+                            switch (child)
+                            {
+                                case SteadyBlock s: Bar(cx, w, s.Target.ToPercent(ftp), s.Target.ToPercent(ftp)); break;
+                                case RampBlock rb: Bar(cx, w, rb.From.ToPercent(ftp), rb.To.ToPercent(ftp)); break;
+                                default: Free(cx, w - 1); break;
+                            }
+
+                            cx += w;
+                        }
+
+                        Kit.FillRect(p, new Rect(r.x + 2, 8, r.width - 4, 3), new Color(1, 1, 1, 0.8f * alpha));
+                        break;
+                    }
+                }
+
+                if (index == _editor.Selected)
+                {
+                    p.strokeColor = Theme.Text;
+                    p.lineWidth = 3;
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(r.x - 1, 4));
+                    p.LineTo(new Vector2(r.xMax + 1, 4));
+                    p.LineTo(new Vector2(r.xMax + 1, t.height - 4));
+                    p.LineTo(new Vector2(r.x - 1, t.height - 4));
+                    p.ClosePath();
+                    p.Stroke();
+                }
+
+                void Bar(float bx, float bw, double fromPct, double toPct)
+                {
+                    int steps = Mathf.Abs((float)(toPct - fromPct)) < 0.5 ? 1 : Mathf.Clamp(Mathf.CeilToInt(bw / 5), 1, 400);
+                    for (int i = 0; i < steps; i++)
+                    {
+                        double pct = fromPct + ((toPct - fromPct) * (i + 0.5) / steps);
+                        float top = Y(pct);
+                        var c = ZoneColor(pct / 100.0 * ftp, ftp);
+                        c.a = alpha;
+                        Kit.FillRect(p, new Rect(bx + (i * bw / steps), top, Mathf.Max(1, (bw / steps) - (steps == 1 ? 1 : 0) + (steps == 1 ? 0 : 0.5f)), bottom - top), c);
+                    }
+                }
+
+                void Free(float fx, float fw)
+                {
+                    float top = Y(75);
+                    Kit.FillRect(p, new Rect(fx, top, fw, bottom - top), new Color(0.55f, 0.58f, 0.62f, 0.75f * alpha));
+                }
             }
 
             if (_dropIndex >= 0)
             {
-                float dropX = _dropIndex < _blockRects.Count ? _blockRects[_dropIndex].Rect.x : x;
-                Ui.Rect(new Rect(dropX - 3, t.y + 4, 6, t.height - 8), Theme.Accent, 3);
-                GUI.color = old;
-            }
-        }
-
-        private void DrawBlock(Rect t, Rect rect, WorkoutBlock block, int ftp)
-        {
-            var tint = GUI.color;
-            switch (block)
-            {
-                case SteadyBlock s:
-                    Bar(rect.x, rect.width, s.Target.ToPercent(ftp), s.Target.ToPercent(ftp));
-                    break;
-                case RampBlock r:
-                    Bar(rect.x, rect.width, r.From.ToPercent(ftp), r.To.ToPercent(ftp));
-                    break;
-                case FreeRideBlock f:
-                {
-                    float top = PercentToY(t, 75);
-                    GUI.color = Theme.Out(new Color(0.55f, 0.58f, 0.62f, 0.75f * tint.a));
-                    GUI.DrawTexture(new Rect(rect.x + 1, top, rect.width - 2, t.yMax - 8 - top), Texture2D.whiteTexture);
-                    GUI.color = tint;
-                    GUI.Label(new Rect(rect.x, top - 26, rect.width, 24), f.IsMaxEffort ? "MAX" : L.Get("free"), TinyCenter);
-                    break;
-                }
-
-                case RepeatBlock rep:
-                {
-                    float cx = rect.x;
-                    float scale = rect.width / Mathf.Max(1, rep.Blocks.Sum(c => c.TotalDurationS));
-                    foreach (var child in rep.Blocks)
-                    {
-                        float w = child.TotalDurationS * scale;
-                        switch (child)
-                        {
-                            case SteadyBlock s: Bar(cx, w, s.Target.ToPercent(ftp), s.Target.ToPercent(ftp)); break;
-                            case RampBlock r: Bar(cx, w, r.From.ToPercent(ftp), r.To.ToPercent(ftp)); break;
-                            default:
-                                GUI.color = Theme.Out(new Color(0.55f, 0.58f, 0.62f, 0.75f * tint.a));
-                                GUI.DrawTexture(new Rect(cx, PercentToY(t, 75), w - 1, t.yMax - 8 - PercentToY(t, 75)), Texture2D.whiteTexture);
-                                break;
-                        }
-
-                        cx += w;
-                    }
-
-                    GUI.color = Theme.Out(new Color(1, 1, 1, 0.8f * tint.a));
-                    GUI.DrawTexture(new Rect(rect.x + 2, t.y + 8, rect.width - 4, 3), Texture2D.whiteTexture);
-                    GUI.color = tint;
-                    GUI.Label(new Rect(rect.x, t.y + 12, rect.width, 26), $"×{rep.Count}", TinyCenter);
-                    break;
-                }
-            }
-
-            GUI.color = tint;
-            if (rect.width > 46) GUI.Label(new Rect(rect.x, t.yMax - 30, rect.width, 24), Ui.Clock(block.TotalDurationS), TinyCenter);
-
-            void Bar(float bx, float bw, double fromPct, double toPct)
-            {
-                int steps = Mathf.Abs((float)(toPct - fromPct)) < 0.5 || !(bw < 100000) ? 1 : Mathf.Clamp(Mathf.CeilToInt(bw / 5), 1, 400);
-                for (int i = 0; i < steps; i++)
-                {
-                    double pct = fromPct + ((toPct - fromPct) * (i + 0.5) / steps);
-                    float top = PercentToY(t, pct);
-                    var c = ZoneColor(pct / 100.0 * ftp, ftp);
-                    GUI.color = Theme.Out(new Color(c.r, c.g, c.b, tint.a));
-                    GUI.DrawTexture(new Rect(bx + (i * bw / steps), top, Mathf.Max(1, (bw / steps) - (steps == 1 ? 1 : 0)), t.yMax - 8 - top), Texture2D.whiteTexture);
-                }
-
-                GUI.color = tint;
-                if (bw > 40) GUI.Label(new Rect(bx, PercentToY(t, Mathf.Max((float)fromPct, (float)toPct)) - 24, bw, 22), PowerText(fromPct, toPct), TinyCenter);
+                float dropX = _dropIndex < _blockRects.Count ? _blockRects[_dropIndex].Rect.x - t.x : (_blockRects.Count > 0 ? _blockRects[_blockRects.Count - 1].Rect.xMax - t.x : 10);
+                Kit.FillRect(p, new Rect(dropX - 3, 4, 6, t.height - 8), Theme.Accent);
             }
         }
 
@@ -399,114 +514,84 @@ namespace FreeVelo.UI
             return Mathf.Abs((float)(toPct - fromPct)) < 0.5 ? One(fromPct) : $"{One(fromPct)}→{One(toPct)}";
         }
 
-        private void DrawHandles(Rect t, Rect rect, WorkoutBlock block)
-        {
-            foreach (var h in Handles(t, rect, block)) DrawKnob(h.Rect, Theme.Text);
-        }
-
+        /// <summary>The grips of the selected block (touch areas, panel coordinates).</summary>
         private IEnumerable<(Gesture Kind, Rect Rect)> Handles(Rect t, Rect rect, WorkoutBlock block)
         {
             int ftp = _editor.FtpW;
-            if (!(block is RepeatBlock)) yield return (Gesture.Duration, new Rect(rect.xMax - 14, t.center.y - 22, 28, 44));
+            if (!(block is RepeatBlock)) yield return (Gesture.Duration, new Rect(rect.xMax - 18, t.center.y - 26, 36, 52));
             switch (block)
             {
                 case SteadyBlock s:
-                    yield return (Gesture.Power, new Rect(rect.center.x - 22, PercentToY(t, s.Target.ToPercent(ftp)) - 14, 44, 28));
+                    yield return (Gesture.Power, new Rect(rect.center.x - 26, PercentToY(t, s.Target.ToPercent(ftp)) - 18, 52, 36));
                     break;
                 case RampBlock r:
-                    yield return (Gesture.Power, new Rect(rect.x + 2, PercentToY(t, r.From.ToPercent(ftp)) - 14, 40, 28));
-                    yield return (Gesture.PowerRampEnd, new Rect(rect.xMax - 42, PercentToY(t, r.To.ToPercent(ftp)) - 14, 40, 28));
+                    yield return (Gesture.Power, new Rect(rect.x + 2, PercentToY(t, r.From.ToPercent(ftp)) - 18, 44, 36));
+                    yield return (Gesture.PowerRampEnd, new Rect(rect.xMax - 46, PercentToY(t, r.To.ToPercent(ftp)) - 18, 44, 36));
                     break;
             }
-        }
-
-        private static void DrawKnob(Rect r, Color c)
-        {
-            var knob = new Rect(r.center.x - 12, r.center.y - 12, 24, 24);
-            Ui.Shadow(knob, 12, 0.8f);
-            Ui.Rect(knob, c, 12);
-            Ui.Rect(new Rect(knob.center.x - 5, knob.center.y - 5, 10, 10), Theme.Accent, 5);
-        }
-
-        private static void DrawOutline(Rect r, Color c, float thickness)
-        {
-            var old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(new Rect(r.x, r.y, r.width, thickness), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(r.x, r.yMax - thickness, r.width, thickness), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(r.x, r.y, thickness, r.height), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(r.xMax - thickness, r.y, thickness, r.height), Texture2D.whiteTexture);
-            GUI.color = old;
         }
 
         // ------------------------------------------------------------------ input (drag & drop)
 
-        private void HandleEditorInput(Rect timeline, List<Rect> palette)
+        private void RegisterTimelineInput(Binder b)
         {
-            var ed = _editor;
-            var e = Event.current;
-            var p = e.mousePosition;
-
-            switch (e.type)
+            var tl = _timeline;
+            tl.RegisterCallback<PointerDownEvent>(e =>
             {
-                case EventType.MouseDown:
+                if (_gesture != Gesture.None || _editor == null) return;
+                var ed = _editor;
+                var t = tl.worldBound;
+                Vector2 p = e.position;
+                LayoutBlocks(t);
+                HoldScroll(true);
+                tl.CapturePointer(e.pointerId);
+                e.StopPropagation();
+
+                // Grips of the selected block first (they are larger than the edge itself).
+                if (ed.SelectedBlock != null)
                 {
-                    _confirmDiscard = false;
-
-                    // Palette: tap adds, drag drops onto the timeline.
-                    for (int i = 0; i < palette.Count; i++)
+                    var sel = _blockRects.FirstOrDefault(x => x.Index == ed.Selected);
+                    foreach (var h in Handles(t, sel.Rect, ed.SelectedBlock))
                     {
-                        if (!palette[i].Contains(p)) continue;
-                        _gesture = Gesture.PendingPalette;
-                        _paletteItem = i;
-                        _gestureStart = p;
-                        e.Use();
+                        if (!h.Rect.Contains(p)) continue;
+                        StartEdgeGesture(h.Kind, t, p);
+                        b.Run();
                         return;
                     }
-
-                    if (!timeline.Contains(p)) return;
-
-                    // Handles of the selected block first (they are larger than the edge itself).
-                    if (ed.SelectedBlock != null)
-                    {
-                        var sel = _blockRects.FirstOrDefault(b => b.Index == ed.Selected);
-                        foreach (var h in Handles(timeline, sel.Rect, ed.SelectedBlock))
-                        {
-                            if (!h.Rect.Contains(p)) continue;
-                            StartEdgeGesture(h.Kind, timeline, p);
-                            e.Use();
-                            return;
-                        }
-                    }
-
-                    foreach (var (index, rect) in _blockRects)
-                    {
-                        if (!rect.Contains(p)) continue;
-                        ed.Selected = index;
-                        _gesture = Gesture.PendingMove;
-                        _gestureIndex = index;
-                        _gestureStart = p;
-                        e.Use();
-                        return;
-                    }
-
-                    ed.Selected = -1;
-                    e.Use();
-                    break;
                 }
 
-                case EventType.MouseDrag:
-                    if (_gesture == Gesture.None) return;
-                    UpdateGesture(timeline, p);
-                    e.Use();
-                    break;
+                foreach (var (index, rect) in _blockRects)
+                {
+                    if (!rect.Contains(p)) continue;
+                    ed.Selected = index;
+                    _gesture = Gesture.PendingMove;
+                    _gestureIndex = index;
+                    _gestureStart = p;
+                    b.Run();
+                    return;
+                }
 
-                case EventType.MouseUp:
-                    if (_gesture == Gesture.None) return;
-                    FinishGesture(timeline, p);
-                    e.Use();
-                    break;
-            }
+                ed.Selected = -1;
+                tl.ReleasePointer(e.pointerId);
+                b.Run();
+            });
+            tl.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (!tl.HasPointerCapture(e.pointerId) || _gesture == Gesture.None) return;
+                HoldScroll(false);
+                UpdateGesture(tl.worldBound, e.position);
+                b.Run();
+                e.StopPropagation();
+            });
+            tl.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (!tl.HasPointerCapture(e.pointerId)) return;
+                tl.ReleasePointer(e.pointerId);
+                FinishGesture(tl.worldBound, e.position);
+                b.Run();
+                e.StopPropagation();
+            });
+            tl.RegisterCallback<PointerCaptureOutEvent>(_ => CancelGesture(b, Gesture.PendingMove, Gesture.Move, Gesture.Duration, Gesture.Power, Gesture.PowerRampEnd));
         }
 
         private void StartEdgeGesture(Gesture kind, Rect timeline, Vector2 p)
@@ -538,13 +623,14 @@ namespace FreeVelo.UI
                     if (Mathf.Abs(delta.x) > 14) _gesture = Gesture.Move;
                     break;
                 case Gesture.Move:
-                    _dropIndex = DropIndex(p.x, timeline);
+                    _dropIndex = DropIndex(p.x);
                     break;
                 case Gesture.PendingPalette:
                     if (delta.magnitude > 14) _gesture = Gesture.Palette;
                     break;
                 case Gesture.Palette:
-                    _dropIndex = timeline.Contains(p) ? DropIndex(p.x, timeline) : -1;
+                    LayoutBlocks(timeline);
+                    _dropIndex = timeline.Contains(p) ? DropIndex(p.x) : -1;
                     break;
                 case Gesture.Duration:
                     ed.SetDuration(_gestureIndex, SnapSeconds(_gestureValue + (delta.x * _gestureSecondsPerPx)));
@@ -563,11 +649,16 @@ namespace FreeVelo.UI
         private void FinishGesture(Rect timeline, Vector2 p)
         {
             var ed = _editor;
-            switch (_gesture)
+            var gesture = _gesture;
+            _gesture = Gesture.None;
+            _dropIndex = -1;
+            if (ed == null) return;
+            switch (gesture)
             {
                 case Gesture.Move:
                 {
-                    int to = DropIndex(p.x, timeline);
+                    LayoutBlocks(timeline);
+                    int to = DropIndex(p.x);
                     if (to > _gestureIndex) to--; // the block itself leaves its old place
                     ed.Move(_gestureIndex, to);
                     break;
@@ -577,7 +668,8 @@ namespace FreeVelo.UI
                     AddPaletteItem(_paletteItem, null);
                     break;
                 case Gesture.Palette:
-                    if (timeline.Contains(p)) AddPaletteItem(_paletteItem, DropIndex(p.x, timeline));
+                    LayoutBlocks(timeline);
+                    if (timeline.Contains(p)) AddPaletteItem(_paletteItem, DropIndex(p.x));
                     break;
                 case Gesture.Duration:
                 case Gesture.Power:
@@ -585,13 +677,10 @@ namespace FreeVelo.UI
                     ed.EndGesture();
                     break;
             }
-
-            _gesture = Gesture.None;
-            _dropIndex = -1;
         }
 
-        /// <summary>Insertion position (0 … count) for a drop at screen x.</summary>
-        private int DropIndex(float x, Rect timeline)
+        /// <summary>Insertion position (0 … count) for a drop at panel x.</summary>
+        private int DropIndex(float x)
         {
             for (int i = 0; i < _blockRects.Count; i++)
             {
@@ -618,117 +707,134 @@ namespace FreeVelo.UI
 
         // ------------------------------------------------------------------ selected block panel
 
-        private void DrawBlockPanel(Rect r)
+        /// <summary>Fine adjustment of the selected block (left) and what to do with it (right; under it when narrow).</summary>
+        private void BuildBlockPanel(VisualElement panel, Binder b)
         {
             var ed = _editor;
             var block = ed.SelectedBlock;
-            Ui.Card(r);
             if (block == null)
             {
-                Ui.DrawIcon(new Rect(r.x + 24, r.center.y - 14, 28, 28), Icon.Edit, Theme.Muted);
-                GUI.Label(new Rect(r.x + 64, r.y, r.width - 80, r.height), L.Get("select_block"), Theme.BodyMuted);
+                var row = Kit.Row();
+                var icon = Kit.IconImage(Icon.Edit);
+                icon.style.unityBackgroundImageTintColor = Theme.Muted;
+                row.Add(icon);
+                row.Add(Kit.Text(L.Get("select_block"), "fv-body fv-muted fv-grow fv-gap-left"));
+                panel.Add(row);
                 return;
             }
 
             int i = ed.Selected;
-            int ftp = ed.FtpW;
             string type = block is SteadyBlock ? L.Get("steady") : block is RampBlock ? L.Get("ramp") : block is FreeRideBlock ? L.Get("free") : L.Get("intervals");
-            GUI.Label(new Rect(r.x + 24, r.y + 12, 300, 20), type.ToUpperInvariant(), Theme.Overline);
+            panel.Add(Kit.Overline(type));
 
-            float rowY = r.y + 36;
-            float rowW = Mathf.Min(560, r.width - 420);
+            var split = new VisualElement();
+            split.AddToClassList("fv-editor-split");
+            var fields = new VisualElement();
+            fields.AddToClassList("fv-editor-fields");
+            split.Add(fields);
+
+            double Percent(bool rampEnd) => ed.SelectedBlock switch
+            {
+                SteadyBlock s => s.Target.ToPercent(ed.FtpW),
+                RampBlock r => (rampEnd ? r.To : r.From).ToPercent(ed.FtpW),
+                _ => 0,
+            };
+
             switch (block)
             {
-                case SteadyBlock s:
-                    DurationRow(new Rect(r.x + 24, rowY, rowW, 46), i, s.DurationS);
-                    PowerRow(new Rect(r.x + 24, rowY + 54, rowW, 46), L.Get("power"), s.Target.ToPercent(ftp), v => ed.SetPercent(i, v));
+                case SteadyBlock _:
+                    fields.Add(DurationRow(b, i));
+                    fields.Add(PowerRow(b, L.Get("power"), () => Percent(false), v => ed.SetPercent(i, v)));
                     break;
-                case RampBlock rb:
-                    DurationRow(new Rect(r.x + 24, rowY, rowW, 46), i, rb.DurationS);
-                    float half = (rowW - 12) / 2f;
-                    PowerRow(new Rect(r.x + 24, rowY + 54, rowW, 46), L.Get("from"), rb.From.ToPercent(ftp), v => ed.SetPercent(i, v));
-                    PowerRow(new Rect(r.x + 24, rowY + 108, rowW, 46), L.Get("to"), rb.To.ToPercent(ftp), v => ed.SetPercent(i, v, rampEnd: true));
+                case RampBlock _:
+                    fields.Add(DurationRow(b, i));
+                    fields.Add(PowerRow(b, L.Get("from"), () => Percent(false), v => ed.SetPercent(i, v)));
+                    fields.Add(PowerRow(b, L.Get("to"), () => Percent(true), v => ed.SetPercent(i, v, rampEnd: true)));
                     break;
-                case FreeRideBlock f:
-                    DurationRow(new Rect(r.x + 24, rowY, rowW, 46), i, f.DurationS);
-                    GUI.Label(new Rect(r.x + 24, rowY + 60, rowW, 50), L.Get("free_hint"), Theme.BodyMuted);
+                case FreeRideBlock _:
+                    fields.Add(DurationRow(b, i));
+                    fields.Add(Kit.Text(L.Get("free_hint"), "fv-body fv-muted fv-gap-top-small"));
                     break;
-                case RepeatBlock rep:
-                    GUI.Label(new Rect(r.x + 24, rowY, 140, 50), L.Get("repeats"), Theme.Body);
-                    int count = Ui.Stepper(new Rect(r.x + 164, rowY, rowW - 140, 50), rep.Count, "×", 1, 1, 1, 50);
-                    if (count != rep.Count) ed.SetRepeatCount(i, count);
-                    // Checkbox: the last repetition without its last block (e.g. no recovery after the last interval).
-                    var check = new Rect(r.x + 24, rowY + 58, 40, 40);
-                    bool clicked = rep.SkipLastBlock
-                        ? Ui.IconButton(check, Icon.Check, ButtonKind.Primary, rep.Blocks.Count > 1)
-                        : Ui.Button(check, string.Empty, ButtonKind.Secondary, null, rep.Blocks.Count > 1); // empty box
-                    if (clicked)
-                    {
-                        ed.SetSkipLast(i, !rep.SkipLastBlock);
-                    }
+                case RepeatBlock _:
+                {
+                    RepeatBlock Rep() => ed.SelectedBlock as RepeatBlock;
+                    var count = new VisualElement();
+                    count.AddToClassList("fv-step-row");
+                    count.Add(Kit.Text(L.Get("repeats"), "fv-body fv-step-label"));
+                    count.Add(Kit.Stepper(b, () => Rep()?.Count ?? 1, v => ed.SetRepeatCount(i, v), "×", 1, 1, 1, 50));
+                    fields.Add(count);
 
-                    GUI.Label(new Rect(check.xMax + 12, check.y, rowW - 52, check.height), L.Get("skip_last_block"), Theme.With(Theme.Body, size: 15, anchor: TextAnchor.MiddleLeft));
-                    GUI.Label(new Rect(r.x + 24, rowY + 106, rowW, 30), $"{rep.Blocks.Count} {L.Get("blocks")} · {Ui.Clock(rep.TotalDurationS)}", Theme.BodyMuted);
+                    // The last repetition without its last block (e.g. no recovery after the last interval).
+                    var skip = Kit.Row("fv-check-row");
+                    var box = Kit.Button(b, null, () => ed.SetSkipLast(i, !(Rep()?.SkipLastBlock ?? false)),
+                        () => Rep()?.SkipLastBlock == true ? ButtonKind.Primary : ButtonKind.Secondary, Icon.Check, () => (Rep()?.Blocks.Count ?? 0) > 1);
+                    b.Add(() => box.EnableInClassList("fv-check--off", Rep()?.SkipLastBlock != true));
+                    skip.Add(box);
+                    skip.Add(Kit.Text(L.Get("skip_last_block"), "fv-body fv-grow fv-gap-left"));
+                    fields.Add(skip);
                     break;
+                }
             }
 
-            // Actions (right)
-            float ax = r.xMax - 24 - 360;
-            float ay = r.y + 36;
-            if (Ui.IconButton(new Rect(ax, ay, 52, 52), Icon.ChevronLeft, ButtonKind.Secondary, i > 0)) ed.Move(i, i - 1);
-            if (Ui.IconButton(new Rect(ax + 60, ay, 52, 52), Icon.ChevronRight, ButtonKind.Secondary, i < ed.Blocks.Count - 1)) ed.Move(i, i + 1);
-            if (Ui.Button(new Rect(ax + 124, ay, 236, 52), L.Get("duplicate"), ButtonKind.Secondary, Icon.Copy)) ed.Duplicate();
-            if (Ui.Button(new Rect(ax + 124, ay + 60, 236, 52), L.Get("delete"), ButtonKind.Danger, Icon.Trash)) ed.Delete();
-            if (block is RepeatBlock && Ui.Button(new Rect(ax, ay + 120, 360, 52), L.Get("edit_intervals"), ButtonKind.Primary, Icon.Edit)) ed.OpenSelectedRepeat();
+            // Two fixed rows, the same for every kind of block: move and duplicate, then delete at the right (with
+            // "edit intervals" before it for a repeat block).
+            var actions = new VisualElement();
+            actions.AddToClassList("fv-editor-actions");
+            var first = Kit.Row();
+            first.Add(Kit.Button(b, null, () => ed.Move(i, i - 1), null, Icon.ChevronLeft, () => i > 0));
+            first.Add(Kit.Button(b, null, () => ed.Move(i, i + 1), null, Icon.ChevronRight, () => i < ed.Blocks.Count - 1));
+            first.Add(Kit.Button(b, () => L.Get("duplicate"), ed.Duplicate, null, Icon.Copy));
+            actions.Add(first);
+            var second = Kit.Row();
+            if (block is RepeatBlock) second.Add(Kit.Button(b, () => L.Get("edit_intervals"), ed.OpenSelectedRepeat, () => ButtonKind.Primary, Icon.Edit));
+            second.Add(Kit.Button(b, () => L.Get("delete"), ed.Delete, () => ButtonKind.Danger, Icon.Trash));
+            actions.Add(second);
+            split.Add(actions);
+            panel.Add(split);
         }
 
-        private void DurationRow(Rect r, int index, int seconds)
+        private VisualElement DurationRow(Binder b, int index)
         {
             var ed = _editor;
-            GUI.Label(new Rect(r.x, r.y, 140, r.height), L.Get("duration"), Theme.Body);
-            Steps(new Rect(r.x + 140, r.y, r.width - 140, r.height), Ui.Clock(seconds),
-                ("−1m", () => ed.SetDuration(index, seconds - 60)),
-                ("−15s", () => ed.SetDuration(index, seconds - 15)),
-                ("+15s", () => ed.SetDuration(index, seconds + 15)),
-                ("+1m", () => ed.SetDuration(index, seconds + 60)));
+            int Seconds() => ed.SelectedBlock is TimedBlock tb ? tb.DurationS : 0;
+            return StepRow(b, L.Get("duration"), () => Ui.Clock(Seconds()),
+                ("−1m", () => ed.SetDuration(index, Seconds() - 60)),
+                ("−15s", () => ed.SetDuration(index, Seconds() - 15)),
+                ("+15s", () => ed.SetDuration(index, Seconds() + 15)),
+                ("+1m", () => ed.SetDuration(index, Seconds() + 60)));
         }
 
-        private void PowerRow(Rect r, string label, double percent, System.Action<double> set)
+        private VisualElement PowerRow(Binder b, string label, Func<double> percent, Action<double> set)
         {
-            bool watts = UsesWatts(_editor.Workout);
-            int ftp = _editor.FtpW;
-            string value = watts ? $"{percent / 100.0 * ftp:0} W" : $"{percent:0} %";
-            double small = watts ? 500.0 / ftp : 1; // 5 W or 1 %
-            double large = watts ? 2500.0 / ftp : 5; // 25 W or 5 %
+            var ed = _editor;
+            bool watts = UsesWatts(ed.Workout);
+            double small = watts ? 500.0 / ed.FtpW : 1; // 5 W or 1 %
+            double large = watts ? 2500.0 / ed.FtpW : 5; // 25 W or 5 %
             string s = watts ? "5" : "1", l = watts ? "25" : "5";
-            GUI.Label(new Rect(r.x, r.y, 140, r.height), label, Theme.Body);
-            Steps(new Rect(r.x + 140, r.y, r.width - 140, r.height), value,
-                ("−" + l, () => set(percent - large)),
-                ("−" + s, () => set(percent - small)),
-                ("+" + s, () => set(percent + small)),
-                ("+" + l, () => set(percent + large)));
+            return StepRow(b, label, () => watts ? $"{percent() / 100.0 * ed.FtpW:0} W" : $"{percent():0} %",
+                ("−" + l, () => set(percent() - large)),
+                ("−" + s, () => set(percent() - small)),
+                ("+" + s, () => set(percent() + small)),
+                ("+" + l, () => set(percent() + large)));
         }
 
-        /// <summary>Value in the middle, half of the buttons on each side.</summary>
-        private static void Steps(Rect r, string value, params (string Text, System.Action Action)[] buttons)
+        /// <summary>A label, then the value between its buttons (half on each side); the buttons repeat when held.</summary>
+        private static VisualElement StepRow(Binder b, string label, Func<string> value, params (string Text, Action Action)[] buttons)
         {
+            var row = new VisualElement();
+            row.AddToClassList("fv-step-row");
+            row.Add(Kit.Text(label, "fv-body fv-step-label"));
+            var steps = Kit.Row("fv-steps");
             int half = buttons.Length / 2;
-            float bw = 72;
-            for (int b = 0; b < half; b++)
+            for (int k = 0; k < buttons.Length; k++)
             {
-                if (Ui.Button(new Rect(r.x + (b * (bw + 6)), r.y, bw, r.height), buttons[b].Text)) buttons[b].Action();
+                if (k == half) steps.Add(Kit.Text(b, value, "fv-value fv-steps-value"));
+                var button = buttons[k];
+                steps.Add(Kit.Button(b, () => button.Text, button.Action, repeat: true));
             }
 
-            float right = r.xMax;
-            for (int b = buttons.Length - 1; b >= half; b--)
-            {
-                right -= bw;
-                if (Ui.Button(new Rect(right, r.y, bw, r.height), buttons[b].Text)) buttons[b].Action();
-                right -= 6;
-            }
-
-            float left = r.x + (half * (bw + 6));
-            GUI.Label(new Rect(left, r.y, right - left, r.height), value, Theme.With(Theme.H2, anchor: TextAnchor.MiddleCenter));
+            row.Add(steps);
+            return row;
         }
     }
 }

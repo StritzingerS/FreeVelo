@@ -1,5 +1,7 @@
+using System.Linq;
 using FreeVelo.App;
 using FreeVelo.Core.Ui;
+using FreeVelo.Core.Workouts;
 using FreeVelo.Ride;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -8,8 +10,8 @@ namespace FreeVelo.UI
 {
     /// <summary>
     /// The menus on UI Toolkit (<see cref="UiPanel"/>, <see cref="Kit"/>): the rail on the left and the page beside
-    /// it. IMGUI still draws the ride HUD, the ride summary, the workout editor and the overlays (toasts, friend
-    /// requests), on top of this panel.
+    /// it; the ride summary and the workout editor as full-screen views without the rail. IMGUI still draws the
+    /// ride HUD and the overlays (toasts, friend requests), on top of this panel.
     /// </summary>
     public sealed partial class Hud
     {
@@ -28,17 +30,56 @@ namespace FreeVelo.UI
         /// <summary>The panel shows the menu this frame.</summary>
         private bool _uiMenuVisible;
 
-        /// <summary>Pages on UI Toolkit: all menus; the workout editor is still IMGUI (full screen, no rail).</summary>
+        /// <summary>Full-screen views without the rail: the ride summary and the workout editor.</summary>
+        private enum UiScreen
+        {
+            None,
+            Menu,
+            Summary,
+            Editor,
+        }
+
+        private VisualElement _screen;
+        private readonly Binder _screenBinder = new Binder();
+        private UiScreen _builtScreen;
+        private string _screenKey;
+        private float _screenRefreshAt;
+        private bool _screenVisible;
+
+#if UNITY_EDITOR || FREEVELO_SHOTS
+        /// <summary>Render shots: a made-up summary shown instead of the menu.</summary>
+        private FreeVelo.Ride.RideSummary _shotSummary;
+#else
+        private const FreeVelo.Ride.RideSummary _shotSummary = null;
+#endif
+
+        private FreeVelo.Ride.RideSummary ShownSummary => _shotSummary ?? _ride.Summary;
+
+        /// <summary>Pages in the menu (with the rail); the workout editor is a screen of its own.</summary>
         private static bool IsUiPage(Page page) => page != Page.Editor;
 
         private void LateUpdate() => UpdateMenuScreen();
 
+        private UiScreen WantedScreen()
+        {
+            if (_ble == null || _ride == null || (_world != null && !_world.IsLoaded)) return UiScreen.None;
+            if (_shotSummary != null) return UiScreen.Summary;
+            if (_ride.State == RideState.Riding || Benchmark.Running) return UiScreen.None;
+            if (_ride.State == RideState.Finished) return _ride.Summary != null ? UiScreen.Summary : UiScreen.None;
+            if (_page == Page.Editor)
+            {
+                if (_editor != null) return UiScreen.Editor;
+                _page = Page.Workouts;
+            }
+
+            return UiScreen.Menu;
+        }
+
         private void UpdateMenuScreen()
         {
-            bool visible = _ble != null && _ride != null && _page != Page.Editor
-                && (_world == null || _world.IsLoaded) && !Benchmark.Running
-                && _ride.State != RideState.Riding && _ride.State != RideState.Finished;
-            if (!visible)
+            var want = WantedScreen();
+            UpdateFullScreen(want);
+            if (want != UiScreen.Menu)
             {
                 if (_menu != null) _menu.style.display = DisplayStyle.None;
                 _uiMenuVisible = false;
@@ -53,7 +94,7 @@ namespace FreeVelo.UI
             _uiMenuVisible = true;
 
             // A friend request (IMGUI, drawn on top) takes the taps: the panel underneath must not get them too.
-            bool modal = _group != null && _group.FriendRequests.Count > 0;
+            bool modal = FriendRequestShown;
             if (_menu.enabledSelf == modal) _menu.SetEnabled(!modal);
 
             bool ui = IsUiPage(_page);
@@ -86,6 +127,57 @@ namespace FreeVelo.UI
                 case Page.Training: BuildTrainingPage(Scrolling(host), b); break;
                 case Page.RideDetail: BuildRideDetailPage(Scrolling(host), b); break;
             }
+        }
+
+        private bool FriendRequestShown => _group != null && _group.FriendRequests.Count > 0;
+
+        /// <summary>Shows, builds or hides the summary / editor screen.</summary>
+        private void UpdateFullScreen(UiScreen want)
+        {
+            if (want != UiScreen.Summary && want != UiScreen.Editor)
+            {
+                if (_screen != null && _builtScreen != UiScreen.None)
+                {
+                    _screen.RemoveFromHierarchy();
+                    _screen = null;
+                    _screenBinder.Clear();
+                    _builtScreen = UiScreen.None;
+                }
+
+                _screenVisible = false;
+                return;
+            }
+
+            if (_uiPanel == null) _uiPanel = UiPanel.Create();
+            string key = AppSettings.Language + "|" + L.Stretch;
+            if (_screen == null || _builtScreen != want || key != _screenKey)
+            {
+                _screen?.RemoveFromHierarchy();
+                _screenBinder.Clear();
+                _builtScreen = want;
+                _screenKey = key;
+                _screen = new VisualElement();
+                _screen.AddToClassList("fv-fullscreen");
+                if (want == UiScreen.Summary) BuildSummary(_screen, _screenBinder, ShownSummary);
+                else BuildEditor(_screen, _screenBinder);
+                _uiPanel.Root.Add(_screen);
+            }
+            else if (Time.unscaledTime >= _screenRefreshAt)
+            {
+                _screenRefreshAt = Time.unscaledTime + 0.2f;
+                _screenBinder.Run();
+            }
+
+            var size = _uiPanel.ScreenPixels;
+            var safe = _uiPanel.SafeArea;
+            float s = _uiPanel.Scale;
+            _screen.style.paddingTop = (size.y - safe.yMax) / s;
+            _screen.style.paddingBottom = safe.y / s;
+            _screen.style.paddingLeft = safe.x / s;
+            _screen.style.paddingRight = (size.x - safe.xMax) / s;
+            bool modal = FriendRequestShown;
+            if (_screen.enabledSelf == modal) _screen.SetEnabled(!modal);
+            _screenVisible = true;
         }
 
         /// <summary>The usual page: one scrolling column with padding; returns where the content goes.</summary>
@@ -211,7 +303,23 @@ namespace FreeVelo.UI
         /// <summary>Editor / development builds: the overflow check once the page's layout has settled.</summary>
         private void Update()
         {
-            if (!_checkPending || Time.unscaledTime < _checkAt || _menu == null || !_uiMenuVisible || !IsUiPage(_page)) return;
+            // Besides after a size change of the page: once a second. A part built again in place (the editor's block
+            // panel) may lay out wrongly without the page changing its size, and then nothing else would look.
+            if (UiCheck.Active && !_checkPending && Time.unscaledTime >= _checkAt + 1f)
+            {
+                _checkPending = true;
+                _checkAt = Time.unscaledTime;
+            }
+
+            if (!_checkPending || Time.unscaledTime < _checkAt) return;
+            if (_screenVisible && _screen != null)
+            {
+                _checkPending = false;
+                UiLayoutCheck.Run(_screen, _builtScreen.ToString());
+                return;
+            }
+
+            if (_menu == null || !_uiMenuVisible || !IsUiPage(_page)) return;
             _checkPending = false;
             string name = _page == Page.Settings ? "settings/" + SettingsCategories[_settingsCategory].Key : _page.ToString();
             UiLayoutCheck.Run(_menu, name);
@@ -231,7 +339,50 @@ namespace FreeVelo.UI
         /// <summary>Render shots: open a menu page ("settings", "devices", …); <paramref name="category"/> for the settings.</summary>
         internal void ShotPage(string page, int category)
         {
+            _shotSummary = null;
+            _builtScreen = UiScreen.None;
+            _screen?.RemoveFromHierarchy();
+            _screen = null;
+            if (page == "summary")
+            {
+                _shotSummary = ShotSummary(category);
+                UpdateMenuScreen();
+                return;
+            }
+
+            if (page == "editor")
+            {
+                var list = WorkoutStore.Library.Templates;
+                var w = list.FirstOrDefault(x => x.Id == (category == 1 ? "sweetspot-3x15" : "vo2max-4x4")) ?? list.FirstOrDefault();
+                OpenEditor(w, true);
+                // 1: inside the repeat block; 2: nothing selected; 3: the repeat block selected; 4: a ramp.
+                if (category == 1)
+                {
+                    _editor.Selected = _editor.Blocks.FindIndex(b => b is RepeatBlock);
+                    if (_editor.Selected >= 0) _editor.OpenSelectedRepeat();
+                    _editor.Selected = 0;
+                }
+                else if (category == 2) _editor.Selected = -1;
+                else _editor.Selected = Mathf.Min(1, _editor.Blocks.Count - 1);
+
+                UpdateMenuScreen();
+                if (category == 3 || category == 4)
+                {
+                    // Switched to after the first layout, like a tap on the timeline: the block panel is built again
+                    // in place (where its layout once went wrong).
+                    var ed = _editor;
+                    _screen.schedule.Execute(() =>
+                    {
+                        ed.Selected = ed.Blocks.FindIndex(b => category == 3 ? b is RepeatBlock : b is RampBlock);
+                        _screenBinder.Run();
+                    }).StartingIn(120);
+                }
+
+                return;
+            }
+
             if (!System.Enum.TryParse<Page>(page ?? "Settings", true, out var p)) p = Page.Settings;
+            _editor = null;
             Navigate(p);
             _builtPage = null;
             _settingsCategory = Mathf.Clamp(category, 0, SettingsCategories.Length - 1);
@@ -240,6 +391,56 @@ namespace FreeVelo.UI
             if (p == Page.RideDetail && HistoryStore.Rides.Count > 0) OpenRideDetail(HistoryStore.Rides[HistoryStore.Rides.Count - 1]);
             _menuKey = null; // built again: language and stretched texts may have changed
             UpdateMenuScreen();
+        }
+
+        /// <summary>Render shots done: back to the home page, no made-up summary, no open editor.</summary>
+        internal void ShotDone()
+        {
+            _shotSummary = null;
+            _editor = null;
+            Navigate(Page.Home);
+            _builtPage = null;
+            _menuKey = null;
+            UpdateMenuScreen();
+        }
+
+        /// <summary>A made-up summary: 0 a workout with power curve and an FTP test result, 1 with climbs, no heart rate, 2 a short free ride.</summary>
+        private static FreeVelo.Ride.RideSummary ShotSummary(int variant)
+        {
+            var s = new FreeVelo.Ride.RideSummary
+            {
+                Title = variant == 1 ? "Almrunde · Stelvio" : "Sweet Spot 3×15",
+                DurationS = 3912,
+                DistanceM = 38420,
+                AvgPowerW = 214,
+                NormalizedPowerW = 231,
+                IntensityFactor = 0.86,
+                Tss = 78,
+                AvgHeartRate = variant == 1 ? (double?)null : 148,
+                MaxPowerW = 612,
+                AscentM = variant == 1 ? 1840 : 412,
+                Kcal = 836,
+                EstimatedFtpW = variant == 0 ? 262 : (int?)null,
+                PowerCurve = new System.Collections.Generic.Dictionary<int, double> { { 5, 612 }, { 15, 520 }, { 60, 388 }, { 300, 291 }, { 1200, 246 }, { 3600, 214 } },
+                FitPath = "shot.fit",
+            };
+            if (variant == 2)
+            {
+                // A short free ride: two points on the power curve, no FTP result, no climbs.
+                s.Title = "Freie Fahrt";
+                s.DurationS = 27;
+                s.DistanceM = 170;
+                s.AscentM = 0;
+                s.PowerCurve = new System.Collections.Generic.Dictionary<int, double> { { 5, 183 }, { 15, 182 } };
+            }
+
+            if (variant == 1)
+            {
+                s.Climbs.Add(new FreeVelo.Core.History.ClimbEffort { id = "stelvio", name = "Passo dello Stelvio", timeS = 5321 });
+                s.Climbs.Add(new FreeVelo.Core.History.ClimbEffort { id = "alpe", name = "Alpe d'Huez", timeS = 3488 });
+            }
+
+            return s;
         }
 
         internal UiPanel ShotPanel

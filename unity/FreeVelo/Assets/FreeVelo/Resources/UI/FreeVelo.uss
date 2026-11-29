@@ -468,5 +468,107 @@
 .fv-tile > .fv-hint { -unity-text-align: middle-center; white-space: nowrap; }
 .fv-tile--harder > .fv-hint, .fv-tile--easier > .fv-hint { color: var(--text); }
 
+/* ------------------------------------------------------------------ full-screen views (summary, editor) */
+
+.fv-fullscreen { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.fv-fullscreen--opaque { background-color: var(--bg); }
+/* Dimmed world behind the summary card (linear colour space: stronger alpha than it looks). */
+.fv-fullscreen--dim { background-color: rgba(0, 0, 0, 0.62); align-items: center; justify-content: center; }
+.fv-success { color: var(--success); }
+
+/* Ride summary: header, scrolling middle, actions; never taller than the screen. */
+.fv-summary {
+    width: 100%;
+    max-width: 900px;
+    max-height: 100%;
+    flex-shrink: 1;
+    background-color: var(--surface);
+    border-radius: 24px;
+    padding: var(--space-4) var(--space-5);
+    margin: var(--space-3);
+}
+
+/* Compact throughout: at the owner's window size (about 500 dp high) everything fits without scrolling. */
+.fv-summary-head { flex-direction: row; flex-wrap: wrap; align-items: center; flex-shrink: 0; margin-bottom: var(--space-2); }
+.fv-summary-head .fv-badge { width: 40px; height: 40px; border-radius: 20px; }
+.fv-summary-head .fv-title { font-size: 20px; }
+.fv-summary-title { flex-grow: 1; flex-shrink: 1; flex-basis: 260px; min-width: 200px; margin: var(--space-1) var(--space-3) var(--space-1) 0; }
+.fv-summary-title > .fv-texts { flex-grow: 1; }
+.fv-summary-ftp-slot { flex-grow: 1; flex-shrink: 1; flex-basis: 340px; min-width: 260px; }
+.fv-summary-ftp { flex-wrap: wrap; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border-radius: var(--radius-small); background-color: rgba(255, 106, 43, 0.14); margin: var(--space-1) 0; }
+.fv-summary-ftp > .fv-icon { width: 26px; height: 26px; flex-shrink: 0; }
+.fv-summary-ftp > .fv-texts { flex-grow: 1; margin-right: var(--space-2); }
+/* At least a row of the middle stays visible on a low phone screen with large text (it scrolls there). */
+.fv-summary-body { flex-grow: 0; flex-shrink: 1; min-height: 64px; }
+/* Thin bar in the theme's colours (no arrow buttons). */
+.fv-summary-body .unity-scroller--vertical { width: 6px; margin-left: var(--space-2); border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.fv-summary-body .unity-scroller__low-button, .fv-summary-body .unity-scroller__high-button { display: none; }
+.fv-summary-body .unity-base-slider__tracker { background-color: var(--surface-2); border-width: 0; border-radius: 3px; left: 0; right: 0; }
+.fv-summary-body .unity-base-slider__dragger { background-color: var(--surface-3); border-width: 0; border-radius: 3px; left: 0; right: 0; }
+.fv-summary-body .unity-base-slider__drag-container { margin: 0; }
+.fv-summary-tile { background-color: var(--surface-2); border-radius: var(--radius-small); padding: var(--space-3) var(--space-4); }
+.fv-summary-tile > .fv-value { font-size: 22px; margin-top: var(--space-1); }
+.fv-summary-body .fv-section { margin: var(--space-1) 0 var(--space-2) 0; }
+.fv-summary-climb { min-height: 40px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-small); background-color: rgba(255, 106, 43, 0.14); flex-wrap: wrap; }
+.fv-summary-climb > .fv-icon { width: 22px; height: 22px; flex-shrink: 0; }
+/* In the grid too: icon, name and time, "new best" in one row (grid cells are columns otherwise). */
+.fv-grid > .fv-summary-climb { flex-direction: row; align-items: center; }
+/* File buttons and "Done" in one row (the card's width is fixed, so wrapping here is safe). */
+.fv-summary-actions { flex-direction: row; flex-wrap: wrap; align-items: center; flex-shrink: 0; padding-top: var(--space-1); border-top-width: 1px; border-top-color: var(--stroke); margin-top: var(--space-1); }
+.fv-summary-actions > * { margin: var(--space-2) var(--space-2) 0 0; }
+.fv-summary-slot { flex-direction: row; }
+/* Without Strava the slot is empty: no gap for it. */
+.fv-summary-actions > .fv-summary-slot { margin-right: 0; }
+.fv-summary-slot > * { margin-right: var(--space-2); }
+.fv-summary-done { margin-left: auto; margin-right: 0; min-width: 140px; }
+.fv-btn--compact { min-height: 40px; padding: 0 var(--space-3); }
+.fv-btn--compact > .fv-btn-text { font-size: 15px; }
+.fv-btn--compact > .fv-icon { width: 18px; height: 18px; }
+
+/* Workout editor */
+.fv-editor-bar { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.fv-editor-bar > * { margin: var(--space-1) var(--space-2) var(--space-1) 0; }
+.fv-editor-name { flex-basis: 200px; min-width: 180px; max-width: 460px; }
+.fv-editor-saves > * { margin-right: var(--space-2); }
+.fv-seg--unit { width: 112px; flex-shrink: 0; }
+.fv-palette { flex-direction: row; flex-wrap: wrap; margin: var(--space-3) 0 var(--space-2) 0; }
+.fv-palette-item { flex-grow: 1; flex-basis: 0; min-width: 72px; max-width: 132px; height: 60px; margin: 0 var(--space-2) var(--space-2) 0; border-radius: var(--radius-small); align-items: center; justify-content: center; padding: 0 var(--space-1); }
+.fv-palette-item--other { background-color: var(--surface-3); }
+.fv-palette-item--other > .fv-icon { width: 22px; height: 22px; -unity-background-image-tint-color: var(--text); }
+.fv-palette-item--dragging { opacity: 0.4; }
+.fv-palette-title { font-size: 19px; color: var(--bg); -unity-text-align: middle-center; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); }
+.fv-palette-sub { font-size: 14px; color: var(--bg); -unity-text-align: middle-center; white-space: nowrap; }
+.fv-palette-item--other > .fv-palette-sub { color: var(--text); margin-top: 2px; }
+.fv-editor-hint { margin-bottom: var(--space-3); }
+.fv-editor-crumb { flex-wrap: wrap; min-height: var(--touch); }
+.fv-editor-crumb > .fv-icon { width: 22px; height: 22px; flex-shrink: 0; }
+.fv-editor-crumb > .fv-btn { margin-left: var(--space-3); }
+.fv-timeline { background-color: var(--surface); border-radius: var(--radius); margin-bottom: var(--space-4); overflow: hidden; }
+.fv-timeline-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.fv-timeline-label { position: absolute; height: 22px; font-size: 13px; color: var(--text); -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fv-timeline-axis { position: absolute; height: 18px; font-size: 13px; color: var(--muted); -unity-text-align: middle-right; white-space: nowrap; }
+/* Grip: white ring with the accent in the middle. */
+.fv-knob { position: absolute; width: 24px; height: 24px; border-radius: 12px; background-color: var(--accent); border-width: 7px; border-color: var(--text); }
+.fv-editor-panel > .fv-overline { margin-bottom: var(--space-2); }
+/*
+  Fields left, actions right; when both do not fit side by side the actions move under the fields as a whole.
+  Nothing inside wraps or shrinks: a wrapping row inside a shrinking box got its height from the unshrunk width
+  (rows overflowing the card after switching blocks, owner's screenshot 29 Nov 2026).
+*/
+.fv-editor-split { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; }
+.fv-editor-fields { flex-shrink: 0; margin-right: var(--space-6); }
+.fv-editor-actions { flex-shrink: 0; align-items: flex-end; margin-left: auto; }
+.fv-editor-actions > .fv-row { justify-content: flex-end; }
+.fv-editor-actions > .fv-row > * { margin: var(--space-2) 0 0 var(--space-2); }
+.fv-step-row { flex-direction: row; align-items: center; margin-top: var(--space-2); }
+/* At least 96 so the values line up; a longer word ("Wiederholungen") makes it wider instead of breaking. */
+.fv-step-label { min-width: 96px; flex-shrink: 0; white-space: nowrap; margin-right: var(--space-2); }
+.fv-steps { flex-shrink: 0; }
+/* Same widths in every row, so the values line up under each other (all of it about 450 dp: fits a small phone). */
+.fv-steps > .fv-btn { padding: 0; width: 60px; margin-right: var(--space-1); }
+.fv-steps-value { width: 96px; -unity-text-align: middle-center; margin: 0 var(--space-1); white-space: nowrap; }
+.fv-check-row { margin-top: var(--space-3); }
+.fv-check--off > .fv-icon { opacity: 0; }
+
 /* Development check (UiLayoutCheck): elements that stick out of their parent. */
 .fv-check-bad { border-width: 2px; border-color: #FF1A1A; }
