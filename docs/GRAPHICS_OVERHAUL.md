@@ -475,6 +475,13 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    status and (Android 11+) headroom; warm (moderate / 0.85) → high without MSAA, shadows to 70 m, at most 85 %
    resolution, low at 60 %; hot (severe / 0.95) → low's settings at 30 fps even on high; up at once, down after 60 s;
    logged, shown in the perf line; AutoQuality does not judge meanwhile.
+10. Far buildings from their own models (owner, 29 Nov 2026, after the line-up renders showed the coded far
+   houses quite unlike the Tripo ones): the far level (300–380 m, instanced) and the merged far scenery use the
+   building's middle-distance mesh with one flat colour per triangle, sampled from its Tripo texture
+   (`WorldBuilder.FarBuilding`), in the far palette (now 64 × 64: the WorldMaterials, then sampled colours, 5 bits
+   a channel). Still one material per far chunk. Editor benchmark: GPU time the same as with the coded far houses
+   (A/B with an empty `RenderShots/oldfar` file). Render shots: `"lineup": "Farmhouse", "variant": 0` shows a
+   model's levels side by side.
 Other practices noted, not done: an HUD without IMGUI (decide after the next log's `hud`
 time), GPU Resident Drawer (needs Vulkan and Forward+). Note: the editor uses the "PC" quality level (lodBias 2),
 the phones "Mobile" (lodBias 1), so editor triangle counts are higher than on the phone.

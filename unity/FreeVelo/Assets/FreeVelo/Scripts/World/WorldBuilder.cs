@@ -952,23 +952,151 @@ namespace FreeVelo.World
         public const int FarSceneryLayer = 30;
 
         private static readonly int PaletteSize = System.Enum.GetValues(typeof(WorldMaterial)).Length;
-        private Material _sceneryPalette;
 
-        /// <summary>One material for the far scenery: every WorldMaterial's average colour in a palette texture.</summary>
+        /// <summary>The far scenery's palette: 64 × 64 texels, first every WorldMaterial, then colours taken from models.</summary>
+        private const int PaletteSide = 64;
+
+        private Material _sceneryPalette;
+        private Texture2D _paletteTexture;
+        private bool _paletteDirty;
+        private readonly Dictionary<int, int> _colourSlots = new Dictionary<int, int>();
+        private int _nextSlot;
+
+        /// <summary>
+        /// One material for the far scenery: a palette texture holding every WorldMaterial's average colour and the
+        /// colours sampled from the buildings' own (Tripo) textures (<see cref="ColourSlot"/>), so a far chunk stays one
+        /// draw call.
+        /// </summary>
         private Material SceneryPaletteMaterial()
         {
             if (_sceneryPalette != null) return _sceneryPalette;
-            var palette = new Texture2D(PaletteSize, 1, TextureFormat.RGBA32, false) { name = "SceneryPalette", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            _paletteTexture = new Texture2D(PaletteSide, PaletteSide, TextureFormat.RGBA32, false) { name = "SceneryPalette", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var fill = new Color32[PaletteSide * PaletteSide];
+            for (int i = 0; i < fill.Length; i++) fill[i] = new Color32(128, 128, 128, 255);
+            _paletteTexture.SetPixels32(fill);
             foreach (WorldMaterial material in System.Enum.GetValues(typeof(WorldMaterial)))
             {
                 var c = Color.grey;
                 if (WorldMaterials.All.TryGetValue(material, out var entry)) c = new Color(entry.Item1.X, entry.Item1.Y, entry.Item1.Z, 1f);
-                palette.SetPixel((int)material, 0, c);
+                _paletteTexture.SetPixel((int)material % PaletteSide, (int)material / PaletteSide, c);
             }
 
-            palette.Apply(false, true);
-            _sceneryPalette = Mat(Color.white, palette, 0f);
+            _nextSlot = PaletteSize;
+            _paletteTexture.Apply(false, false);
+            _sceneryPalette = Mat(Color.white, _paletteTexture, 0f);
             return _sceneryPalette;
+        }
+
+        /// <summary>Where a palette slot is sampled (texel centre).</summary>
+        private static Vector2 PaletteUV(int slot) => new Vector2(((slot % PaletteSide) + 0.5f) / PaletteSide, ((slot / PaletteSide) + 0.5f) / PaletteSide);
+
+        /// <summary>The palette slot of a colour (5 bits a channel, so near colours share one); -1 when the palette is full.</summary>
+        private int ColourSlot(Color32 c)
+        {
+            SceneryPaletteMaterial();
+            int key = ((c.r >> 3) << 10) | ((c.g >> 3) << 5) | (c.b >> 3);
+            if (_colourSlots.TryGetValue(key, out int slot)) return slot;
+            if (_nextSlot >= PaletteSide * PaletteSide) return -1;
+            slot = _nextSlot++;
+            _colourSlots[key] = slot;
+            _paletteTexture.SetPixel(slot % PaletteSide, slot / PaletteSide, new Color32((byte)(((c.r >> 3) << 3) | 4), (byte)(((c.g >> 3) << 3) | 4), (byte)(((c.b >> 3) << 3) | 4), 255));
+            _paletteDirty = true;
+            return slot;
+        }
+
+        /// <summary>New palette colours to the GPU (once after a batch of far meshes).</summary>
+        private void ApplyPalette()
+        {
+            if (!_paletteDirty || _paletteTexture == null) return;
+            _paletteDirty = false;
+            _paletteTexture.Apply(false, false);
+        }
+
+        private readonly Dictionary<string, (Color32[] Pixels, int Size)> _readableTextures = new Dictionary<string, (Color32[], int)>();
+
+        /// <summary>A Tripo texture's pixels at 256 × 256 (the textures are compressed and not readable themselves).</summary>
+        private (Color32[] Pixels, int Size) TexturePixels(string stem)
+        {
+            if (_readableTextures.TryGetValue(stem, out var cached)) return cached;
+            var texture = Resources.Load<Texture2D>("Surfaces/" + stem + "_diff");
+            (Color32[], int) result = (null, 0);
+            if (texture != null)
+            {
+                const int size = 256;
+                var rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                Graphics.Blit(texture, rt);
+                var previous = RenderTexture.active;
+                RenderTexture.active = rt;
+                var copy = new Texture2D(size, size, TextureFormat.RGBA32, false, false);
+                copy.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(rt);
+                result = (copy.GetPixels32(), size);
+                Destroy(copy);
+            }
+
+            _readableTextures[stem] = result;
+            return result;
+        }
+
+        private readonly Dictionary<(SceneryKind, int), (Vector3[] V, Vector3[] N, Vector2[] UV, int[] T)?> _farBuildings = new Dictionary<(SceneryKind, int), (Vector3[], Vector3[], Vector2[], int[])?>();
+
+        /// <summary>
+        /// A building's far version from its own (Blender/Tripo) model instead of the old coded one (owner, 29 Nov 2026:
+        /// the coded far houses looked quite different): the middle-distance mesh, one flat colour per triangle taken
+        /// from the model's texture at that triangle (or its material's colour), as palette texels. Model space; null
+        /// for kinds without a baked model.
+        /// </summary>
+        private (Vector3[] V, Vector3[] N, Vector2[] UV, int[] T)? FarBuilding(SceneryKind kind, int variant)
+        {
+            if (_farBuildings.TryGetValue((kind, variant), out var cached)) return cached;
+#if UNITY_EDITOR
+            // Comparisons: an empty RenderShots/oldfar file keeps the coded far buildings.
+            if (System.IO.File.Exists(System.IO.Path.Combine(System.IO.Directory.GetParent(Application.dataPath).FullName, "RenderShots", "oldfar"))) return null;
+#endif
+            (Vector3[], Vector3[], Vector2[], int[])? result = null;
+            var parts = Landscape.IsBuilding(kind) ? BakedModels.Get(kind, variant, 1) ?? BakedModels.Get(kind, variant) : null;
+            if (parts != null)
+            {
+                var v = new List<Vector3>();
+                var n = new List<Vector3>();
+                var uv = new List<Vector2>();
+                foreach (var part in parts)
+                {
+                    var pixels = part.TextureStem != null && part.Uvs != null ? TexturePixels(part.TextureStem) : (null, 0);
+                    int materialSlot = (int)part.Material;
+                    for (int t = 0; t + 2 < part.Triangles.Length; t += 3)
+                    {
+                        int a = part.Triangles[t], b = part.Triangles[t + 1], c = part.Triangles[t + 2];
+                        int slot = materialSlot;
+                        if (pixels.Pixels != null)
+                        {
+                            var centre = (part.Uvs[a] + part.Uvs[b] + part.Uvs[c]) / 3f;
+                            int px = Mathf.Clamp((int)((centre.x - Mathf.Floor(centre.x)) * pixels.Size), 0, pixels.Size - 1);
+                            int py = Mathf.Clamp((int)((centre.y - Mathf.Floor(centre.y)) * pixels.Size), 0, pixels.Size - 1);
+                            int s = ColourSlot(pixels.Pixels[(py * pixels.Size) + px]);
+                            if (s >= 0) slot = s;
+                        }
+
+                        var normal = (part.Normals[a] + part.Normals[b] + part.Normals[c]).normalized;
+                        var texel = PaletteUV(slot);
+                        foreach (int i in new[] { a, b, c })
+                        {
+                            v.Add(part.Positions[i]);
+                            n.Add(normal);
+                            uv.Add(texel);
+                        }
+                    }
+                }
+
+                var tris = new int[v.Count];
+                for (int i = 0; i < tris.Length; i++) tris[i] = i;
+                result = (v.ToArray(), n.ToArray(), uv.ToArray(), tris);
+            }
+
+            ApplyPalette();
+            _farBuildings[(kind, variant)] = result;
+            return result;
         }
 
         private readonly Dictionary<(SceneryKind, int), (float Radius, float YMin, float YMax)?> _treeExtents = new Dictionary<(SceneryKind, int), (float, float, float)?>();
@@ -998,6 +1126,7 @@ namespace FreeVelo.World
             var quadData = new List<Vector2>();
             var quadUv = new List<Vector2>();
             var quadTris = new List<int>();
+            var direct = (V: new List<Vector3>(), N: new List<Vector3>(), UV: new List<Vector2>(), T: new List<int>());
             float reach = 0f, height = 0f;
             foreach (var item in items)
             {
@@ -1035,8 +1164,25 @@ namespace FreeVelo.World
                     }
                 }
 
-                var model = SceneryModels.Get(item.Kind, item.Variant);
                 var m = ItemMatrix(item);
+                // Buildings: their far version from their own model (flat colours from its texture).
+                var farBuilding = FarBuilding(item.Kind, item.Variant);
+                if (farBuilding.HasValue)
+                {
+                    var (fv, fn, fuv, ft) = farBuilding.Value;
+                    int offset = direct.V.Count;
+                    for (int i = 0; i < fv.Length; i++)
+                    {
+                        direct.V.Add(m.MultiplyPoint3x4(fv[i]));
+                        direct.N.Add(m.MultiplyVector(fn[i]).normalized);
+                    }
+
+                    direct.UV.AddRange(fuv);
+                    foreach (int t in ft) direct.T.Add(t + offset);
+                    continue;
+                }
+
+                var model = SceneryModels.Get(item.Kind, item.Variant);
                 foreach (var pair in model.Lod1)
                 {
                     if (!parts.TryGetValue(pair.Key, out var p)) parts[pair.Key] = p = (new List<Vector3>(), new List<Vector3>(), new List<Vector2>(), new List<int>());
@@ -1057,7 +1203,7 @@ namespace FreeVelo.World
                 }
             }
 
-            if (parts.Count == 0 && quadFeet.Count == 0) return null;
+            if (parts.Count == 0 && quadFeet.Count == 0 && direct.V.Count == 0) return null;
             // These chunks are only seen beyond NearChunkRadius (380 m): one submesh, each material as its average
             // colour from a palette (one draw call per chunk instead of one per material; the phone drew ~800 here).
             var mesh = new Mesh { name = "Scenery", indexFormat = IndexFormat.UInt32 };
@@ -1070,9 +1216,17 @@ namespace FreeVelo.World
                 int offset = vertices.Count;
                 vertices.AddRange(pair.Value.V);
                 allNormals.AddRange(pair.Value.N);
-                var texel = new Vector2(((int)pair.Key + 0.5f) / PaletteSize, 0.5f);
+                var texel = PaletteUV((int)pair.Key);
                 for (int i = 0; i < pair.Value.V.Count; i++) allUvs.Add(texel);
                 foreach (int t in pair.Value.T) tris.Add(t + offset);
+            }
+
+            {
+                int offset = vertices.Count;
+                vertices.AddRange(direct.V);
+                allNormals.AddRange(direct.N);
+                allUvs.AddRange(direct.UV);
+                foreach (int t in direct.T) tris.Add(t + offset);
             }
 
             // Every vertex carries the same channels (the block merge needs them): the palette part no impostor data.
@@ -1549,6 +1703,20 @@ namespace FreeVelo.World
         {
             var key = (kind, variant, lod);
             if (_models.TryGetValue(key, out var cached)) return cached;
+
+            // The far level of a building: its own model's far version in the palette (as in the far scenery chunks).
+            if (lod == 1 && FarBuilding(kind, variant) is { } far)
+            {
+                var farMesh = new Mesh { name = $"{kind} {variant} far", indexFormat = far.V.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+                farMesh.SetVertices(far.V);
+                farMesh.SetNormals(far.N);
+                farMesh.SetUVs(0, far.UV);
+                farMesh.SetTriangles(far.T, 0);
+                farMesh.RecalculateBounds();
+                var farResult = (farMesh, new[] { SceneryPaletteMaterial() });
+                _models[key] = farResult;
+                return farResult;
+            }
 
             // Collect (material, positions, normals, triangles) from the baked or the coded model.
             var source = new List<(WorldMaterial Material, Vector3[] Positions, Vector3[] Normals, int[] Triangles, Vector2[] Uvs, string Texture)>();
