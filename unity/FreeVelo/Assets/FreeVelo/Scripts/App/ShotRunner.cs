@@ -70,12 +70,44 @@ namespace FreeVelo.App
             public float fps = 24;
         }
 
+        /// <summary>
+        /// A UI Toolkit screen (for now the settings) drawn into a texture of a phone's size and density, without
+        /// the 3D view and the IMGUI rail; the overflow check's findings go into the result's log.
+        /// </summary>
+        [Serializable]
+        public class UiShot
+        {
+            public string name = "ui";
+
+            /// <summary>Menu page: settings, devices, workouts, training, group, home, ridedetail.</summary>
+            public string page = "settings";
+
+            /// <summary>Settings category (0 profile … 4 app), or the tab of the workouts (0–2) and training (0 plan, 1 history) pages.</summary>
+            public int category;
+
+            public int width = 2400;
+            public int height = 1080;
+
+            /// <summary>The phone's density (2400 × 1080 at 400 dpi is about a 6.5" phone: 432 dp high).</summary>
+            public float dpi = 400;
+
+            /// <summary>0–2 for this shot (the rider's setting is restored afterwards); -1 = as set.</summary>
+            public int textSize = -1;
+
+            /// <summary>"de" or "en" for this shot; empty = as set.</summary>
+            public string lang = "";
+
+            /// <summary>Every text about 40 % longer (where would a longer translation not fit?).</summary>
+            public bool stretch;
+        }
+
         [Serializable]
         public class Request
         {
             public int width = 1280;
             public int height = 720;
             public List<Shot> shots = new List<Shot>();
+            public List<UiShot> ui = new List<UiShot>();
 
             /// <summary>After the shots: run the benchmark (devices page) and return its lines in the result's log.</summary>
             public bool benchmark;
@@ -143,6 +175,7 @@ namespace FreeVelo.App
                 else
                 {
                     yield return Shoot(request, result);
+                    if (request.ui != null && request.ui.Count > 0) yield return ShootUi(request, result);
                     if (request.benchmark) yield return RunBenchmark(result);
                 }
             }
@@ -190,6 +223,63 @@ namespace FreeVelo.App
             }
 
             result.log.Add($"benchmark took {Time.realtimeSinceStartup - started:0} s");
+        }
+
+        private static IEnumerator ShootUi(Request request, Result result)
+        {
+            var hud = FindAnyObjectByType<FreeVelo.UI.Hud>();
+            if (hud == null)
+            {
+                result.errors.Add("ui: no HUD");
+                yield break;
+            }
+
+            string outDir = Path.Combine(Folder, "out");
+            Directory.CreateDirectory(outDir);
+            string oldLang = AppSettings.Language;
+            int oldTextSize = AppSettings.TextSize;
+            var panel = hud.ShotPanel;
+            foreach (var shot in request.ui)
+            {
+                int w = Mathf.Clamp(shot.width, 320, 4096), h = Mathf.Clamp(shot.height, 240, 4096);
+                if (!string.IsNullOrEmpty(shot.lang) && shot.lang != AppSettings.Language) AppSettings.Language = shot.lang;
+                int textSize = shot.textSize >= 0 ? shot.textSize : oldTextSize;
+                if (textSize != AppSettings.TextSize) AppSettings.TextSize = textSize;
+                L.Stretch = shot.stretch;
+                int known = FreeVelo.UI.UiCheck.Problems.Count;
+
+                var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+                panel.BeginShot(rt, Mathf.Max(80f, shot.dpi));
+                hud.ShotPage(shot.page, shot.category);
+                for (int f = 0; f < 5; f++) yield return null; // layout, drawing
+                yield return new WaitForSecondsRealtime(0.5f); // the overflow check runs once the layout has settled
+                yield return new WaitForEndOfFrame();
+                try
+                {
+                    var old = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                    tex.Apply();
+                    RenderTexture.active = old;
+                    string file = Path.Combine(outDir, Safe(shot.name) + ".png");
+                    File.WriteAllBytes(file, tex.EncodeToPNG());
+                    result.files.Add(Path.GetFileName(file));
+                }
+                catch (Exception e)
+                {
+                    result.errors.Add(shot.name + ": " + e.Message);
+                }
+
+                for (int i = known; i < FreeVelo.UI.UiCheck.Problems.Count; i++) result.log.Add(shot.name + ": " + FreeVelo.UI.UiCheck.Problems[i]);
+                panel.EndShot();
+                Destroy(rt);
+                Destroy(tex);
+            }
+
+            L.Stretch = false;
+            if (AppSettings.Language != oldLang) AppSettings.Language = oldLang;
+            if (AppSettings.TextSize != oldTextSize) AppSettings.TextSize = oldTextSize;
         }
 
         private static IEnumerator Shoot(Request request, Result result)

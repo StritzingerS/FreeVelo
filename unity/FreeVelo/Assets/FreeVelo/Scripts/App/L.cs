@@ -386,12 +386,34 @@ namespace FreeVelo.App
             ["friend_code_reset"] = ("New friend code – friends need to add you again", "Neuer Freundescode – Freunde müssen dich neu hinzufügen"),
             ["friend_code_hint"] = ("Friends see your private rides through your friend code. A new code locks everyone out.", "Freunde sehen deine privaten Fahrten über deinen Freundescode. Ein neuer Code sperrt alle aus."),
             ["delete_identity"] = ("Delete my name from the server", "Meinen Namen vom Server löschen"),
+            ["text_size"] = ("Text size", "Textgröße"),
+            ["text_normal"] = ("Normal", "Normal"),
+            ["text_large"] = ("Large", "Groß"),
+            ["text_larger"] = ("Larger", "Größer"),
+            ["text_size_hint"] = ("Applies to the settings for now; the other screens follow.", "Gilt vorerst für die Einstellungen; die anderen Seiten folgen."),
+            ["section_data_accounts"] = ("Accounts & data", "Konten & Daten"),
+            ["strava_not_connected"] = ("Strava not connected", "Strava nicht verbunden"),
+            ["strava_connected_short"] = ("Strava connected", "Strava verbunden"),
+            ["own_server"] = ("Own server", "Eigener Server"),
+            ["default_server"] = ("FreeVelo server", "FreeVelo-Server"),
+            ["group_mode_label"] = ("How you ride", "Fahrweise"),
+            ["group_route_label"] = ("Route", "Strecke"),
+            ["group_visibility_label"] = ("Who can join", "Wer mitfahren kann"),
         };
+
+        /// <summary>
+        /// Editor / development check: every text about 40 % longer (pseudo-localisation), to see where a longer
+        /// translation would not fit.
+        /// </summary>
+        public static bool Stretch;
 
         public static string Get(string key)
         {
             if (!Texts.TryGetValue(key, out var t)) return key;
-            return AppSettings.Language == "de" ? t.De : t.En;
+            string s = AppSettings.Language == "de" ? t.De : t.En;
+            return Stretch ? StretchText(s) : s;
         }
+
+        private static string StretchText(string s) => s.Length == 0 ? s : s + " " + new string('·', System.Math.Max(2, (int)(s.Length * 0.4f)));
     }
 }

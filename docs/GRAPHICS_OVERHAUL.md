@@ -627,7 +627,14 @@ Still only measurable on the phone: frame rate, heat and battery.
 - ~~Houses: C# generator or Blender script~~: Tripo with its own texture (decided 18 November 2026).
 - ~~Whether the Remote Control folder sharing works on the owner's PC~~ - render shots run hands-free through the
   owner's open editor (section 9).
-- Still open (29 Nov 2026): the menu HUD without IMGUI (deferred by the owner), the owner's camera-feel verdict
+- Menu HUD without IMGUI: started 29 Nov 2026 with the settings as the pilot on UI Toolkit (`UiPanel`, `Kit`,
+  `Resources/UI/FreeVelo.uss`, `HudSettings.cs`): sizes in dp (body text 16 dp instead of about 11 dp on a
+  phone), flexbox layout, a text-size setting, `UiLayoutCheck` for overflow, render shots with `"ui": [...]`
+  at phone size. Later the same day all menus followed (`HudMenu.cs`: rail and pages; `HudHomePage`,
+  `HudGroupPage`, `HudWorkouts`, `HudTrainingPage` with ride detail, `HudDevices`); charts are drawn with
+  `Painter2D` (`Kit.Canvas`). Still IMGUI: the ride HUD, the ride summary, the workout editor, toasts and the
+  friend-request card.
+- Still open (29 Nov 2026): ride HUD, summary and workout editor on UI Toolkit, the owner's camera-feel verdict
   from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
   Drawer / BatchRendererGroup / atlasing, tunnels.
 - ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no

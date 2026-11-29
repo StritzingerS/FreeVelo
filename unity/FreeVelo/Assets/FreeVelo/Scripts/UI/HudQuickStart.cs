@@ -11,7 +11,7 @@ namespace FreeVelo.UI
 {
     /// <summary>
     /// Quick start on the home page: first the training plan's next session or, without a plan, a workout that suits
-    /// the rider's form; then the two workouts ridden last (filled up with classics while there are fewer).
+    /// the rider's form; then the workout ridden last (filled up with a classic while there is none).
     /// </summary>
     public sealed partial class Hud
     {
@@ -30,7 +30,9 @@ namespace FreeVelo.UI
         private List<QuickCard> _quickCards;
         private float _quickCardsAt = -10;
 
-        /// <summary>The three cards (worked out at most once a second: the form looks at the whole history).</summary>
+        private const int QuickCardCount = 2;
+
+        /// <summary>The <see cref="QuickCardCount"/> cards (worked out at most once a second: the form looks at the whole history).</summary>
         private List<QuickCard> QuickStartCards()
         {
             if (_quickCards != null && Time.unscaledTime - _quickCardsAt < 1f) return _quickCards;
@@ -65,7 +67,7 @@ namespace FreeVelo.UI
 
             Workout Resolve(string id) => templates.FirstOrDefault(w => w.Id == id) ?? WorkoutStore.Library.Find(id);
             var shown = cards.Select(k => k.Workout.Id).ToList();
-            foreach (var (workout, lastUtc) in QuickStart.Recent(HistoryStore.Rides, Resolve, 3 - cards.Count, shown))
+            foreach (var (workout, lastUtc) in QuickStart.Recent(HistoryStore.Rides, Resolve, QuickCardCount - cards.Count, shown))
             {
                 cards.Add(new QuickCard { Workout = workout, Overline = L.Get("last_ridden") + " · " + DaysAgo(lastUtc.ToLocalTime().Date, today) });
                 shown.Add(workout.Id);
@@ -73,7 +75,7 @@ namespace FreeVelo.UI
 
             foreach (string id in ClassicWorkouts)
             {
-                if (cards.Count >= 3) break;
+                if (cards.Count >= QuickCardCount) break;
                 var w = Resolve(id);
                 if (w == null || shown.Contains(id)) continue;
                 cards.Add(new QuickCard { Workout = w, Overline = L.Get("classic") });
@@ -90,24 +92,5 @@ namespace FreeVelo.UI
             return days <= 0 ? L.Get("today") : days == 1 ? L.Get("yesterday") : string.Format(L.Get("days_ago"), days);
         }
 
-        private void DrawQuickCard(Rect r, QuickCard card)
-        {
-            var w = card.Workout;
-            if (card.Highlight)
-            {
-                Ui.Card(r, Color.Lerp(Theme.Surface, Theme.Accent, 0.12f));
-                Ui.Outline(r, Theme.Alpha(Theme.Accent, 0.8f), 2, Theme.Radius);
-            }
-            else
-            {
-                Ui.Card(r);
-            }
-
-            GUI.Label(new Rect(r.x + 16, r.y + 12, r.width - 32, 18), card.Overline.ToUpperInvariant(), Clip(Theme.With(Theme.Overline, card.Highlight ? Theme.Accent : Theme.Muted)));
-            GUI.Label(new Rect(r.x + 16, r.y + 32, r.width - 32, 26), w.Name.Get(AppSettings.Language), Clip(Theme.With(Theme.H3, size: 17)));
-            GUI.Label(new Rect(r.x + 16, r.y + 58, r.width - 32, 20), Meta(w) + card.Note, Theme.Caption);
-            WorkoutProfile(new Rect(r.x + 16, r.y + 84, r.width - 86, 50), w, false);
-            if (Ui.IconButton(new Rect(r.xMax - 60, r.yMax - 60, 46, 46), Icon.Play, ButtonKind.Primary)) _ride.StartRide(w, card.Intensity);
-        }
     }
 }

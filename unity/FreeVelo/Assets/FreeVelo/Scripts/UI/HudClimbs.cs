@@ -17,53 +17,7 @@ namespace FreeVelo.UI
     {
         private static readonly string[] ClimbIds = { ClimbData.Stelvio, ClimbData.AlpeDHuez };
 
-        /// <summary>Height of the climbs section on the home page (title + cards).</summary>
-        private const float ClimbSectionH = 26 + 196;
-
         private static Dictionary<string, (double BestS, int Count)> ClimbRecords() => TrainingLoad.ClimbRecords(HistoryStore.Rides);
-
-        // ------------------------------------------------------------------ home
-
-        private void DrawClimbCards(float x, float y, float w)
-        {
-            GUI.Label(new Rect(x, y, 400, 20), L.Get("climbs").ToUpperInvariant(), Theme.Overline);
-            bool inGroup = _group?.Lobby != null;
-            if (inGroup) GUI.Label(new Rect(x + w - 500, y, 500, 20), L.Get("climb_group_hint"), Theme.With(Theme.Caption, anchor: TextAnchor.MiddleRight));
-            var records = ClimbRecords();
-            float cw = (w - 16) / 2f;
-            for (int i = 0; i < ClimbIds.Length; i++)
-            {
-                var data = ClimbData.Load(ClimbIds[i]);
-                var r = new Rect(x + (i * (cw + 16)), y + 26, cw, 196);
-                Ui.Card(r);
-                GUI.Label(new Rect(r.x + 16, r.y + 12, r.width - 32, 28), data.Name, Clip(Theme.With(Theme.H3, size: 20)));
-                GUI.Label(new Rect(r.x + 16, r.y + 40, r.width - 32, 20),
-                    $"{data.Length / 1000:0.0} km · {data.Gain:0} m ↑ · Ø {data.Gain / data.Length * 100:0.0} %", Theme.Caption);
-                ClimbProfile(new Rect(r.x + 16, r.y + 70, r.width - 96, 76), data);
-                string best = records.TryGetValue(data.Id, out var rec)
-                    ? $"{L.Get("best_time")} <b>{Ui.Clock(rec.BestS)}</b> · {string.Format(L.Get("ascents"), rec.Count)}"
-                    : L.Get("no_ascent_yet");
-                GUI.Label(new Rect(r.x + 16, r.y + 156, r.width - 96, 26), best, Clip(Theme.With(Theme.Body, size: 15)));
-                if (Ui.IconButton(new Rect(r.xMax - 60, r.yMax - 60, 46, 46), Icon.Play, ButtonKind.Primary, !inGroup)) _ride.StartClimb(data.Id);
-            }
-        }
-
-        /// <summary>Elevation profile of a climb as bars, coloured by gradient (like the signs at the roadside).</summary>
-        private static void ClimbProfile(Rect r, ClimbData data)
-        {
-            const int n = 40;
-            double min = data.E.Min(), max = data.E.Max();
-            float bw = r.width / n;
-            int last = data.E.Length - 1;
-            for (int i = 0; i < n; i++)
-            {
-                int a = (int)((long)last * i / n), b = (int)((long)last * (i + 1) / n);
-                double grade = (data.E[b] - data.E[a]) / System.Math.Max(1, data.D[b] - data.D[a]) * 100;
-                float h = 4 + (float)((data.E[b] - min) / System.Math.Max(1, max - min)) * (r.height - 4);
-                var color = grade < 5 ? Theme.Success : grade < 8 ? Theme.Warning : grade < 10 ? Theme.Danger : new Color(0.55f, 0.15f, 0.2f);
-                Ui.Rect(new Rect(r.x + (i * bw), r.yMax - h, Mathf.Max(1, bw - 1), h), color, 1);
-            }
-        }
 
         // ------------------------------------------------------------------ riding
 
@@ -130,33 +84,6 @@ namespace FreeVelo.UI
             }
 
             return y + 12;
-        }
-
-        /// <summary>Height of the climbs card in the history (0 when no climb has been ridden).</summary>
-        private static float HistoryClimbsH() => ClimbRecords().Count > 0 ? 150 : 0;
-
-        private void DrawHistoryClimbs(float x, float y, float w)
-        {
-            var records = ClimbRecords();
-            if (records.Count == 0) return;
-            var card = new Rect(x, y, w, 150);
-            Ui.Card(card);
-            SectionTitle(card, L.Get("climbs"), Icon.Timer);
-            float cw = (w - 48) / ClimbIds.Length;
-            for (int i = 0; i < ClimbIds.Length; i++)
-            {
-                var data = ClimbData.Load(ClimbIds[i]);
-                float cx = card.x + 24 + (i * cw);
-                GUI.Label(new Rect(cx, card.y + 66, cw - 16, 24), data.Name, Clip(Theme.With(Theme.Body, size: 16)));
-                if (records.TryGetValue(data.Id, out var rec))
-                {
-                    GUI.Label(new Rect(cx, card.y + 92, cw - 16, 34), $"{Ui.Clock(rec.BestS)} <size=14><color=#B3BECA>{string.Format(L.Get("ascents"), rec.Count)}</color></size>", Theme.With(Theme.H3, size: 24));
-                }
-                else
-                {
-                    GUI.Label(new Rect(cx, card.y + 92, cw - 16, 34), L.Get("no_ascent_yet"), Theme.BodyMuted);
-                }
-            }
         }
 
         /// <summary>Climbs of a stored ride, for the detail page's subtitle.</summary>

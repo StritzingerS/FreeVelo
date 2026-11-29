@@ -1,0 +1,3 @@
+/* Runtime theme of the FreeVelo UI Toolkit panels: Unity's default controls (text fields, scroll views), the
+   FreeVelo look comes from FreeVelo.uss. */
+@import url("unity-theme://default");

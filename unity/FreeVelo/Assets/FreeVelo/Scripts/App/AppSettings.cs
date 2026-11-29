@@ -249,6 +249,13 @@ namespace FreeVelo.App
 
         private static int _reducedMotion = -1;
 
+        /// <summary>Text size of the UI Toolkit screens: 0 normal, 1 large, 2 larger (the whole layout grows with it).</summary>
+        public static int TextSize
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetInt("textSize", 0), 0, 2);
+            set => SetInt("textSize", Mathf.Clamp(value, 0, 2));
+        }
+
         /// <summary>"de" or "en".</summary>
         public static string Language
         {

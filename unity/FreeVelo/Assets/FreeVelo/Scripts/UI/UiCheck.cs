@@ -116,6 +116,14 @@ namespace FreeVelo.UI
             GUI.matrix = matrix;
         }
 
+        /// <summary>A problem found elsewhere (the UI Toolkit check); logged once per <paramref name="key"/>.</summary>
+        public static void Report(string key, string what)
+        {
+            if (!Reported.Add(key)) return;
+            Problems.Add(what);
+            Debug.LogWarning(what);
+        }
+
         private static bool Contains(Rect outer, Rect inner, float tolerance) =>
             inner.xMin >= outer.xMin - tolerance && inner.yMin >= outer.yMin - tolerance && inner.xMax <= outer.xMax + tolerance && inner.yMax <= outer.yMax + tolerance;
 
