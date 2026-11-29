@@ -53,7 +53,7 @@ a paid plan (check the terms) can be committed.
 | Terrain shading | Slope/height blend, detail normals, fog | $0 | medium |
 | Trees (larch, fir, stone pine, broadleaf) | Blender-scripted trees with CC0 bark/needle atlases, LODs, impostors | $0 | large |
 | Rocks | CC0 scans decimated, or procedural with a rock texture | $0 | small |
-| Houses, inns, farms | Textured, bevelled, with real window/door/balcony/shutter parts. Open question: upgrade the C# generator (`SceneryModelsAlpine.cs`) with UVs and a Blender-built parts kit, or build whole houses by Blender script. Decide with one test house. | $0 | large |
+| Houses, inns, farms | Textured, bevelled, with real window/door/balcony/shutter parts. Decided 18 November 2026: generated with Tripo, with its own texture (section 3a). | $0 | large |
 | Church, chapel, maypole | Blender script, or AI image-to-3D plus clean-up | $0–5 | medium |
 | Props (benches, signs, fences, log piles) | AI image-to-3D (Meshy or Tripo) or CC0 | $10–20 | small–medium |
 | Cars | CC0 or AI-generated generic cars, no real brands | $0–10 | small |
@@ -299,8 +299,8 @@ village.
   Particles/Unlit via `Resources/FreeVeloSmoke.mat`.
 - Birds: removed again on 25 Nov 2026 (owner: not needed; under Simple Lit their double-sided meshes flickered
   as bright blobs).
-- Not yet measured on the phone: smoke; the 2D-only grass (the wind adds vertex work for every
-  foliage vertex, including shadows).
+- Smoke and the 2D-only grass are measured on the phones since the benchmark logs of 26–28 Nov 2026 (the perf
+  line's `grass` and `smoke` times).
 
 ### Camera feel (2026-11-24, built, waiting for the owner's verdict from a real ride)
 
@@ -328,7 +328,7 @@ village.
   frame from `AvatarModel.Pose()` (ball of the foot on the cleat, ankling, knee forward), follows the "Rider" node
   when stopping with the hands kept on the hoods, and recolours the jersey per colour (one texture per colour,
   compressed at runtime to DXT1 or ETC: about 0.7 MB each instead of 5.3 MB; no visible difference in the Unity
-  renders). Not yet measured on the phone. `RiderAvatar` keeps only the generated bike's nodes when the bake is present.
+  renders). Measured on the phones since 26 Nov 2026 (the perf line's `riders` time). `RiderAvatar` keeps only the generated bike's nodes when the bake is present.
 - Render shots can now be placed in the rider's frame (`"rider": true`) and hold a crank angle (`"crank": 90`) and a
   head turn (`"look": 25`).
 - Body motion (2026-11-24, approved by the owner): the pelvis rolls ±2.5° and turns ±1.5° with the pedal
@@ -380,7 +380,7 @@ calls, Android thermal status, battery). Still open: BatchRendererGroup or GPU R
 **HLOD for the far scenery (24 Nov 2026):** the home grid's 100 m far chunks are merged into 400 m blocks
 (`WorldBuilder.SceneryBlock`, one palette mesh each); a block replaces its up to 16 chunks while its centre is
 beyond 1 km. Editor counts in the high view over the start valley: 196 scenery draws → 69 (55 chunks + 14 blocks).
-The far mountain tiles (about 450 draws beyond 4 km) are the next candidate.
+The far mountain tiles (about 450 draws beyond 4 km) followed on 25 Nov 2026 as far and middle blocks (below).
 
 **Measured on a OnePlus Nord 2 (21 November 2026, development build, standing in Lärchwald):** 28–33 fps, CPU 31–36 ms
 and GPU 30–33 ms per frame, 2.5–3.1 M triangles, 2,500–7,300 draw calls, thermal none, about 1 % battery a minute;
@@ -462,9 +462,8 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    baked atlases' second mipmap on, `TreeImpostors.FillFarLayer`, up to 32 variants); no more cone-shaped far
    trees and no seam at 380 m. Views on the Alm round: 60–160k fewer triangles, about 15–30 more draws (the second
    submesh). Devices without texture arrays or texture copies keep the palette trees. Render shots: `"almM": 1300` places the rider on the Alm round; empty files
-   `RenderShots/noimpostors` / `nosimplelit` / `impostors` (dump atlases) for comparisons. Known, older: on the
-   Alm round's first kilometre a dark stepped band shows on the hill ~300–500 m ahead (asphalt through the coarse
-   far ground, not the impostors or Simple Lit); to look at.
+   `RenderShots/noimpostors` / `nosimplelit` / `impostors` (dump atlases) for comparisons. The dark stepped band on
+   the Alm round's first kilometre was fixed on 28 Nov 2026 (item 8).
 8. 28 Nov 2026: grass instance lists are rebuilt only after 0.4 m or 4° of camera change (selected with a view 12°
    wider) and the fading tufts reuse a prepared matrix (grass CPU 1.3–1.5 → 0.8–1.0 ms a frame in the editor);
    HUD styles are made once per variant (`Theme.With`); mountain streaming without LINQ.
@@ -626,7 +625,11 @@ Still only measurable on the phone: frame rate, heat and battery.
 - ~~Final yes to stylised realism~~ - confirmed by the owner, 28 Nov 2026.
 - ~~Which AI generator~~: Tripo (decided 18 November 2026, section 3a).
 - ~~Houses: C# generator or Blender script~~: Tripo with its own texture (decided 18 November 2026).
-- Whether the Remote Control folder sharing works on the owner's PC.
+- ~~Whether the Remote Control folder sharing works on the owner's PC~~ - render shots run hands-free through the
+  owner's open editor (section 9).
+- Still open (29 Nov 2026): the menu HUD without IMGUI (deferred by the owner), the owner's camera-feel verdict
+  from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
+  Drawer / BatchRendererGroup / atlasing, tunnels.
 - ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no
   Asset Store bike is installed or was ever committed (git history); the game's bike is the generated one.
   `FreeVelo → Use selected prefab as bicycle` would put one into `Assets/FreeVeloLocal/` (ignored by `.gitignore`).
