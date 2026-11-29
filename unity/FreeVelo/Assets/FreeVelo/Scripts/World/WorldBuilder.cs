@@ -1120,6 +1120,44 @@ namespace FreeVelo.World
             return renderer;
         }
 
+        // ------------------------------------------------------------------ render-shot line-up
+
+        /// <summary>
+        /// Render-shot tooling: one model at each of its detail levels side by side from <paramref name="origin"/> along
+        /// +x – the close-up model (level 0: Blender/Tripo where there is one), the middle distance (level 2), the coded
+        /// far model (level 1) and the merged far-scenery version (palette colours, beyond 380 m). Destroy when done.
+        /// </summary>
+        internal GameObject Lineup(SceneryKind kind, int variant, Vector3 origin)
+        {
+            var root = new GameObject($"Lineup {kind} {variant}");
+            float x = 0f;
+            foreach (int lod in new[] { 0, 2, 1 })
+            {
+                var (mesh, materials) = Model(kind, variant, lod);
+                if (mesh == null) continue;
+                float width = Mathf.Max(mesh.bounds.size.x, mesh.bounds.size.z);
+                var go = new GameObject($"LOD{lod}");
+                go.transform.SetParent(root.transform, false);
+                // Along -x: seen from the front (+z) the levels then read from left to right.
+                go.transform.position = origin + new Vector3(-(x + (width / 2)) - mesh.bounds.center.x, 0f, -mesh.bounds.center.z);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterials = materials;
+                x += width + 3f;
+            }
+
+            var model = SceneryModels.Get(kind, variant);
+            float farWidth = 10f;
+            foreach (var pair in model.Lod1)
+            {
+                foreach (var v in pair.Value.Vertices) farWidth = Mathf.Max(farWidth, Mathf.Abs(v.X) * 2f, Mathf.Abs(v.Z) * 2f);
+            }
+
+            var item = new SceneryItem { Kind = kind, Variant = variant, X = origin.x - x - (farWidth / 2), Y = origin.y, Z = origin.z, Scale = 1 };
+            var far = BuildSceneryChunkMesh(root.transform, new List<SceneryItem> { item });
+            if (far != null) far.gameObject.layer = 0; // the far-scenery layer is culled close to the camera
+            return root;
+        }
+
         // ------------------------------------------------------------------ contact shade
 
         /// <summary>

@@ -55,6 +55,15 @@ namespace FreeVelo.App
             /// <summary>More than 0: the trees' full-detail range in metres (impostors beyond) for this shot.</summary>
             public float treeDetail = -1;
 
+            /// <summary>
+            /// A scenery kind (e.g. "Farmhouse"): instead of the world, that model at each detail level side by side
+            /// (close-up, middle, coded far, far scenery), high above the ground, framed automatically; with
+            /// <see cref="variant"/>.
+            /// </summary>
+            public string lineup;
+
+            public int variant;
+
             /// <summary>More than 1: a sequence of this many frames at <see cref="fps"/> (name_000.png, …) for a video.</summary>
             public int frames = 1;
 
@@ -230,6 +239,21 @@ namespace FreeVelo.App
                     shotTarget = riderGo.transform.TransformPoint(shotTarget);
                 }
 
+                // A line-up of one model's detail levels, high above the world, framed from the front (+z) and a little
+                // from the side and above.
+                GameObject lineup = null;
+                if (!string.IsNullOrEmpty(shot.lineup) && WorldBuilder.Current != null && Enum.TryParse<FreeVelo.Core.World.Gen.SceneryKind>(shot.lineup, out var lineupKind))
+                {
+                    var riderGo = GameObject.Find("Rider");
+                    var origin = (riderGo != null ? riderGo.transform.position : Vector3.zero) + new Vector3(0f, 400f, 0f);
+                    lineup = WorldBuilder.Current.Lineup(lineupKind, shot.variant, origin);
+                    var bounds = new Bounds(origin, Vector3.zero);
+                    foreach (var r in lineup.GetComponentsInChildren<Renderer>()) bounds.Encapsulate(r.bounds);
+                    float size = bounds.size.magnitude;
+                    shotTarget = bounds.center;
+                    shotPos = bounds.center + new Vector3(-0.12f * size, 0.18f * size, 0.95f * size);
+                }
+
                 FreeVeloApp.CameraOverride = (shotPos, shotTarget);
                 float oldFov = cam.fieldOfView;
                 cam.fieldOfView = shot.fov > 1 ? shot.fov : 60;
@@ -297,6 +321,7 @@ namespace FreeVelo.App
                 Time.captureDeltaTime = 0f;
                 cam.targetTexture = null;
                 cam.fieldOfView = oldFov;
+                if (lineup != null) Destroy(lineup);
                 foreach (var r in hidden)
                 {
                     if (r != null) r.enabled = true;
