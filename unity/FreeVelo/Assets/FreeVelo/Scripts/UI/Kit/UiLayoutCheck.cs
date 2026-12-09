@@ -27,8 +27,8 @@ namespace FreeVelo.UI
             var parent = e.hierarchy.parent;
 
             // Sticking out of the parent: not for the scroll view's content (taller than its viewport on purpose),
-            // nor for positioned parts (slider knob).
-            if (ours && parent != null && e.resolvedStyle.position == Position.Relative && !parent.ClassListContains(ScrollView.viewportUssClassName))
+            // nor for positioned parts (slider knob), nor for parts marked .fv-overhang (the ride screen's power cell).
+            if (ours && parent != null && e.resolvedStyle.position == Position.Relative && !parent.ClassListContains(ScrollView.viewportUssClassName) && !e.ClassListContains("fv-overhang"))
             {
                 var p = parent.worldBound;
                 var r = e.worldBound;

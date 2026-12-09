@@ -1,75 +1,62 @@
 # UI layout: keeping things from overlapping
 
-The UI runs on two systems (since 29 November 2026):
+The whole interface is on **UI Toolkit** (retained, flexbox layout) since 9 December 2026, on one panel
+(`Kit/UiPanel.cs`), built with `Kit` and styled in `Resources/UI/FreeVelo.uss`:
 
-- **UI Toolkit** (retained, flexbox layout): all menus (`HudMenu.cs`: rail and pages, `HudHomePage`, `HudGroupPage`,
-  `HudWorkouts`, `HudTrainingPage` with ride detail, `HudDevices`, `HudSettings`), the ride summary
-  (`HudSummary.cs`) and the workout editor (`WorkoutEditorView.cs`). Built with `Kit` and `UiPanel`, styled in
-  `Resources/UI/FreeVelo.uss`.
-- **IMGUI** (immediate mode, `Hud.OnGUI`): the ride screen (metrics bar, side cards, profiles, climb view, gear
-  control, group ride), the loading screen, the benchmark screen, toasts, the friend-request card and the keyboard
-  bar. Every element computes its own rectangle on a virtual canvas of 720 units height scaled to the screen.
+- the menus (`HudMenu.cs`: rail and pages, `HudHomePage`, `HudGroupPage`, `HudWorkouts`, `HudTrainingPage` with ride
+  detail, `HudDevices`, `HudSettings`), the ride summary (`HudSummary.cs`) and the workout editor
+  (`WorkoutEditorView.cs`);
+- the ride screen (`HudRide.cs`): metrics bar, side cards, elevation and workout profiles, gear pill, group ride,
+  cues, the end-ride dialog;
+- the overlays on top of everything (`HudOverlays.cs`): loading screen, benchmark card, friend requests, toasts.
 
-Hand-computed IMGUI rectangles caused most of the reported UI bugs (cards on top of each other, buttons over text,
-texts leaving their box). New screens go to UI Toolkit; the rules below keep both systems in check.
+Before, these screens were IMGUI (`OnGUI`), where every element computed its own rectangle on a 720-unit canvas.
+That caused most of the reported UI bugs (cards on top of each other, buttons over text, texts leaving their box),
+made text small on phones, and Unity calls IMGUI a legacy system not meant for runtime UI.
 
-## UI Toolkit screens
+## Rules
 
 1. **Sizes in dp.** The panel is scaled by the screen's density (dpi / 160) and the rider's text size
    (Settings → App → Text size: 1×, 1.15×, 1.3×; `UiPanel.TextFactors`), so text has the same physical size on
    every phone. Do not size things in pixels.
 2. **Flexbox, not positions.** Let rows and columns size from their content; avoid fixed widths and min-widths,
-   the two ways an element can still overflow.
+   the two ways an element can still overflow. Absolute positions only for layers (name tags, dialogs).
 3. **Charts** are drawn with `Painter2D` (`Kit.Canvas`); labels and grips that need text or touch are elements
    placed over the drawing (see the workout editor's timeline).
 4. **Both languages, both shapes.** German texts are longer than English ones; phones are wide (about 2.2:1),
    tablets narrow (4:3).
 
-### The overflow check (`Kit/UiLayoutCheck.cs`)
+### The ride screen in particular
 
-In the editor and in development builds, after each layout of a menu page or full-screen view: an element of ours
-that sticks out of its parent, or a one-line text cut without "…", is logged once as `UI overflow: …`, outlined in
-red and added to `UiCheck.Problems`. Scroll content and positioned parts (a slider knob) are skipped.
+It is on screen for an hour at a time, over the 3D world, on a phone that is already busy (the CPU is the limit):
 
-Render shots can show any page at phone size: `"ui": [...]` with the page name (also `"summary"` and `"editor"`)
-and an optional `textSize`.
+- **Built once per ride**, then only updated. A text is formatted and written only when its rounded value changes
+  (seconds, km to two decimals, whole watts …), a style only when it changes (`Show`, `SetColor`, `SetBackground`).
+- **No layout while riding.** Values sit in cells of fixed width (the six metrics share one font size, fitted to the
+  bar's width once); progress bars change width in steps of 0.5 %; name tags and emojis move with
+  `style.translate` and `UsageHints.DynamicTransform`.
+- **Profiles redrawn only when they would look different** (`MarkDirtyRepaint` when the picture moves by a pixel),
+  each as a few filled shapes (one per colour run) instead of a rectangle per column.
+- **Side columns are stacks.** The left column hides a card that no longer fits below the others (never cuts it or
+  lays it over another); the rider list takes the rows that are left. When the right column's card does not fit
+  (low screen, large text) the ride screen goes compact (`fv-ride--compact`: optional lines hidden, big numbers
+  smaller).
+- The perf line's `hud` time is the C# side of all UI updates (`Hud.LateUpdate`); UI Toolkit's own layout and
+  drawing run in the panel's update and show in the total CPU time.
 
-## IMGUI screens (ride screen and overlays)
+## The overflow check (`Kit/UiLayoutCheck.cs`)
 
-1. **Stacks, not fixed positions.** Cards that can appear together share a column and take the next free place.
-   On the ride screen the left column is `TakeLeft(width, height, out rect)` in `Hud.cs`; a card that does not fit
-   is left out for now. Never give two optional cards the same fixed position.
-2. **Sizes from content.** Button widths come from `Ui.ButtonWidth`; rows that must fit a width are scaled to it.
-   Heights of pop-up cards are the sum of their parts.
-3. **Text never leaves its box.** Use `Clip(style)` for single lines that may be long (names, titles), and shrink
-   or wrap where every character matters (see the "next block" line of the workout box).
-4. **Styles once.** Ask `Theme.With(...)` for a variant; it is made once and shared. Never change a returned
-   style afterwards.
-5. **Both languages, both shapes**, as above. The canvas is at least 1152 units wide on 4:3 tablets.
+In the editor and in development builds, after each layout of a menu page, full-screen view or the ride screen
+(and once a second): an element of ours that sticks out of its parent, or a one-line text cut without "…", is
+logged once as `UI overflow on <screen>: …`, outlined in red and added to `UiCheck.Problems`. Scroll content,
+positioned parts (a slider knob, name tags) and parts marked `.fv-overhang` (the ride screen's power cell, taller
+than the bar on purpose) are skipped.
 
-Note: the text-size setting does not reach the IMGUI screens; their scale follows the screen height only.
-
-### The overlap check (`UiCheck.cs`)
-
-In the editor and in development builds every IMGUI card and button drawn in a frame is recorded. Afterwards:
-
-- two cards may not intersect unless one contains the other;
-- two buttons may not intersect;
-- a button may not stick out of a card it touches.
-
-Collisions are outlined in red on the screen and logged once as `UI overlap on <screen>: …` (Unity console /
-device log; `UiCheck.Problems` holds them for tooling). Things inside scroll views are skipped, and whatever is
-drawn after `UiCheck.Modal()` (dialogs, toasts) is on its own layer. A card that sticks out of another on purpose
-is drawn with `Ui.Card(..., overlaps: true)`.
-
-Not covered: text that is too long for its label (rule 3), and elements drawn with plain `Ui.Rect` or `GUI.Label`.
+Render shots can show any menu page at phone size: `"ui": [...]` with the page name (also `"summary"` and
+`"editor"`) and an optional `textSize`.
 
 ## Possible next steps
 
-- The ride screen on UI Toolkit: the text-size setting would apply while riding and one layout system would
-  remain. Decide with the perf log's `hud` time from a phone ride (CPU per frame of `Hud.OnGUI`); the elevation
-  profiles are drawn as many thin rectangles and would become one `Painter2D` drawing.
-- Toasts, the friend-request card and the loading screen as UI Toolkit overlays (small, independent of the ride
-  screen).
-- A walk through the ride-screen states (workout, group ride, climb, junction; German and English; phone and
-  tablet shape) with render shots and the list of `UiCheck.Problems`.
+- A render shot of the ride screen with made-up values (workout, group ride, climb, junction), like the summary's.
+- A walk through the ride-screen states (German and English; phone and tablet shape; three text sizes) with the
+  list of `UiCheck.Problems`.

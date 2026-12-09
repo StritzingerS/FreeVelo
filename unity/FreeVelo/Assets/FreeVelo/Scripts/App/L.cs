@@ -390,7 +390,7 @@ namespace FreeVelo.App
             ["text_normal"] = ("Normal", "Normal"),
             ["text_large"] = ("Large", "Groß"),
             ["text_larger"] = ("Larger", "Größer"),
-            ["text_size_hint"] = ("Applies to the settings for now; the other screens follow.", "Gilt vorerst für die Einstellungen; die anderen Seiten folgen."),
+            ["text_size_hint"] = ("Applies to every screen, the ride screen included.", "Gilt für alle Seiten, auch beim Fahren."),
             ["section_data_accounts"] = ("Accounts & data", "Konten & Daten"),
             ["strava_not_connected"] = ("Strava not connected", "Strava nicht verbunden"),
             ["strava_connected_short"] = ("Strava connected", "Strava verbunden"),

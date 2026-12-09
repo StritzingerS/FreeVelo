@@ -72,7 +72,7 @@ namespace FreeVelo.App
 
         /// <summary>
         /// A UI Toolkit screen (for now the settings) drawn into a texture of a phone's size and density, without
-        /// the 3D view and the IMGUI rail; the overflow check's findings go into the result's log.
+        /// the 3D view; the overflow check's findings go into the result's log.
         /// </summary>
         [Serializable]
         public class UiShot

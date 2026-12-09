@@ -10,8 +10,8 @@ namespace FreeVelo.UI
 {
     /// <summary>
     /// The menus on UI Toolkit (<see cref="UiPanel"/>, <see cref="Kit"/>): the rail on the left and the page beside
-    /// it; the ride summary and the workout editor as full-screen views without the rail. IMGUI still draws the
-    /// ride HUD and the overlays (toasts, friend requests), on top of this panel.
+    /// it; the ride summary and the workout editor as full-screen views without the rail. The ride screen is in
+    /// HudRide.cs, the overlays (loading screen, toasts, friend requests) in HudOverlays.cs, all on the same panel.
     /// </summary>
     public sealed partial class Hud
     {
@@ -58,7 +58,16 @@ namespace FreeVelo.UI
         /// <summary>Pages in the menu (with the rail); the workout editor is a screen of its own.</summary>
         private static bool IsUiPage(Page page) => page != Page.Editor;
 
-        private void LateUpdate() => UpdateMenuScreen();
+        private void LateUpdate()
+        {
+            if (_ble == null || _ride == null) return;
+            using (PerfTimes.Measure("hud"))
+            {
+                UpdateMenuScreen();
+                UpdateRideScreen();
+                UpdateOverlays(); // last: it stays the panel's top layer
+            }
+        }
 
         private UiScreen WantedScreen()
         {
@@ -93,7 +102,7 @@ namespace FreeVelo.UI
             PlaceMenu();
             _uiMenuVisible = true;
 
-            // A friend request (IMGUI, drawn on top) takes the taps: the panel underneath must not get them too.
+            // While a friend request is shown (on top), the menu underneath is disabled.
             bool modal = FriendRequestShown;
             if (_menu.enabledSelf == modal) _menu.SetEnabled(!modal);
 
@@ -312,6 +321,13 @@ namespace FreeVelo.UI
             }
 
             if (!_checkPending || Time.unscaledTime < _checkAt) return;
+            if (_rideRoot != null)
+            {
+                _checkPending = false;
+                UiLayoutCheck.Run(_rideRoot, "ride");
+                return;
+            }
+
             if (_screenVisible && _screen != null)
             {
                 _checkPending = false;

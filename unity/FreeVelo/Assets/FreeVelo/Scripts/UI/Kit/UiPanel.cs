@@ -5,10 +5,10 @@ using UnityEngine.UIElements;
 namespace FreeVelo.UI
 {
     /// <summary>
-    /// The UI Toolkit panel of the FreeVelo screens that have moved off IMGUI (for now the settings). Sizes in the
-    /// stylesheet are dp: the panel is scaled by the screen's density (dpi / 160) and the rider's text size, so text
-    /// has the same physical size on every phone. The IMGUI screens instead scale a 720-unit canvas to the screen
-    /// height, which made text small on phones (a 16-unit caption was about 9 dp).
+    /// The UI Toolkit panel of all FreeVelo screens (menus, ride screen, overlays). Sizes in the stylesheet are dp:
+    /// the panel is scaled by the screen's density (dpi / 160) and the rider's text size, so text has the same
+    /// physical size on every phone. The old IMGUI screens instead scaled a 720-unit canvas to the screen height,
+    /// which made text small on phones (a 16-unit caption was about 9 dp).
     /// </summary>
     public sealed class UiPanel : MonoBehaviour
     {

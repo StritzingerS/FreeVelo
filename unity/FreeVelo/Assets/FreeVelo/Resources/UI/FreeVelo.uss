@@ -572,3 +572,142 @@
 
 /* Development check (UiLayoutCheck): elements that stick out of their parent. */
 .fv-check-bad { border-width: 2px; border-color: #FF1A1A; }
+
+/* ------------------------------------------------------------------ ride screen (HudRide.cs) */
+/*
+  Over the 3D world while riding. Cards are translucent so the world shows through (linear colour space: a little
+  less see-through than the numbers suggest). Sizes follow the old IMGUI screen at about 0.75 (its 720-unit canvas
+  against about 540 units of panel height on a phone). Nothing here changes size while riding: values sit in cells
+  of fixed width, and moving things (name tags, emojis) move with a transform.
+*/
+
+.fv-ride { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.fv-r-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.fv-r-content { position: absolute; left: 0; top: 0; right: 0; bottom: 0; flex-direction: column; }
+
+.fv-r-card { background-color: rgba(12, 16, 21, 0.88); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 9px; flex-shrink: 0; }
+.fv-r-overline { font-size: 12px; color: var(--muted); letter-spacing: 1px; -unity-font-definition: url("../Fonts/Inter-SemiBold.ttf"); white-space: nowrap; }
+.fv-r-caption { font-size: 13px; color: var(--muted); -unity-font-definition: url("../Fonts/Inter-Medium.ttf"); }
+.fv-r-center { -unity-text-align: middle-center; }
+.fv-r-h3 { font-size: 16px; -unity-font-definition: url("../Fonts/Inter-SemiBold.ttf"); }
+.fv-r-display { font-size: 36px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); flex-grow: 1; white-space: nowrap; }
+.fv-r-info { font-size: 15px; color: var(--muted); margin-top: 2px; }
+.fv-r-right-text { -unity-text-align: middle-right; white-space: nowrap; flex-shrink: 0; }
+
+/* Top: pause / end, the metrics bar in the middle, the same width empty on the right. */
+.fv-r-top { flex-direction: row; align-items: flex-start; justify-content: space-between; flex-shrink: 0; }
+.fv-r-controls { width: 108px; flex-direction: row; flex-shrink: 0; }
+.fv-r-control { width: 48px; height: 48px; margin-right: 6px; background-color: rgba(12, 16, 21, 0.88); }
+.fv-r-bar { flex-grow: 1; flex-shrink: 1; max-width: 810px; height: 92px; margin: 6px 12px 0 12px; flex-direction: row; background-color: rgba(12, 16, 21, 0.88); border-radius: var(--radius); }
+.fv-r-metric { flex-grow: 1; flex-basis: 0; min-width: 0; align-items: center; justify-content: center; }
+.fv-r-metric > .fv-icon { width: 16px; height: 16px; margin-bottom: 2px; flex-shrink: 0; }
+.fv-r-metric-value { font-size: 30px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; }
+/* Power: taller than the bar on purpose. */
+.fv-r-power { flex-grow: 0; flex-shrink: 0; width: 20%; margin: -6px 0; justify-content: center; background-color: var(--surface-2); border-radius: var(--radius); }
+.fv-r-power-value { font-size: 44px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; }
+
+/* Middle: left column, centre (chips, warning), right column. */
+.fv-r-middle { flex-direction: row; flex-grow: 1; flex-shrink: 1; min-height: 0; margin: 18px 0 9px 0; }
+.fv-r-column { width: 240px; flex-shrink: 0; flex-direction: column; }
+.fv-r-stack { flex-grow: 1; flex-shrink: 1; min-height: 0; overflow: hidden; }
+.fv-r-centre { flex-grow: 1; flex-shrink: 1; min-width: 0; align-items: center; margin: 0 12px; }
+.fv-r-chips { flex-direction: row; justify-content: center; flex-wrap: wrap; }
+.fv-r-chip { flex-direction: row; align-items: center; height: 30px; padding: 0 12px; margin: 0 4px 6px 4px; border-radius: 15px; background-color: rgba(12, 16, 21, 0.85); }
+.fv-r-chip > .fv-icon { width: 14px; height: 14px; margin-right: 8px; }
+.fv-r-chip-text { font-size: 14px; white-space: nowrap; -unity-font-definition: url("../Fonts/Inter-SemiBold.ttf"); }
+.fv-r-warning { margin-top: 4px; padding: 8px 20px; border-radius: 20px; background-color: var(--warning); color: var(--bg); font-size: 17px; -unity-text-align: middle-center; -unity-font-definition: url("../Fonts/Inter-SemiBold.ttf"); max-width: 100%; }
+
+/* Workout card (right). */
+.fv-r-workout-head { flex-direction: row; align-items: flex-start; }
+.fv-r-zone { width: 6px; height: 28px; border-radius: 3px; margin-right: 8px; flex-shrink: 0; }
+.fv-r-target { font-size: 26px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); }
+.fv-r-skip { width: 42px; height: 42px; min-width: 42px; min-height: 42px; margin-left: 8px; background-color: rgba(0, 0, 0, 0); border-width: 2px; border-color: rgba(243, 246, 249, 0.35); }
+.fv-r-remaining { font-size: 48px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); -unity-text-align: middle-center; white-space: nowrap; }
+.fv-r-progress { height: 6px; margin: 4px 0 6px 0; }
+.fv-r-intensity { flex-direction: row; align-items: center; margin-top: 8px; }
+.fv-r-big { width: 48px; height: 48px; }
+.fv-r-intensity-value { flex-grow: 1; font-size: 20px; -unity-text-align: middle-center; -unity-font-definition: url("../Fonts/Inter-SemiBold.ttf"); }
+
+/* Low screen or large text: the optional lines go, the big numbers shrink (HudRide.FitRight). */
+.fv-ride--compact .fv-r-optional { display: none; }
+.fv-ride--compact .fv-r-remaining { font-size: 36px; }
+.fv-ride--compact .fv-r-display { font-size: 28px; }
+.fv-ride--compact .fv-r-intensity { margin-top: 4px; }
+
+/* Junction card. */
+.fv-r-option { flex-direction: row; align-items: center; min-height: 44px; padding: 4px 10px; margin-top: 6px; border-radius: 10px; background-color: var(--surface-2); }
+.fv-r-option > .fv-icon { width: 22px; height: 22px; margin-right: 10px; flex-shrink: 0; -unity-background-image-tint-color: var(--text); }
+.fv-r-option--chosen { background-color: var(--accent); }
+.fv-r-option-name { font-size: 14px; }
+.fv-r-option-hint { font-size: 12px; color: var(--muted); }
+.fv-r-option--chosen .fv-r-option-name { color: #FFFFFF; }
+.fv-r-option--chosen .fv-r-option-hint { color: rgba(255, 255, 255, 0.8); }
+
+/* Climb timer. */
+.fv-r-climb-clock { flex-direction: row; align-items: center; }
+.fv-r-climb-gain { flex-direction: row; align-items: center; margin-top: 4px; }
+.fv-r-climb-gain > .fv-icon { width: 14px; height: 14px; margin-right: 6px; flex-shrink: 0; }
+
+/* Group ride: rider list, status, emoji buttons; name tags over the riders. */
+.fv-r-group-card { padding: 10px 10px 8px 10px; margin-bottom: 6px; }
+.fv-r-group-card > .fv-r-overline { margin: 0 4px 4px 4px; }
+.fv-r-rider { flex-direction: row; align-items: center; height: 28px; padding: 0 8px; margin-top: 2px; border-radius: 7px; }
+.fv-r-rider--me { background-color: rgba(255, 106, 43, 0.15); }
+.fv-r-rider-dot { width: 9px; height: 9px; border-radius: 5px; margin-right: 8px; flex-shrink: 0; }
+.fv-r-rider-name { font-size: 13px; flex-grow: 1; }
+.fv-r-rider-value { font-size: 12px; color: var(--muted); -unity-text-align: middle-right; width: 36px; flex-shrink: 0; white-space: nowrap; }
+.fv-r-rider-gap { width: 52px; }
+.fv-r-rider-tow { width: 14px; height: 14px; margin-left: 38px; flex-shrink: 0; }
+.fv-r-group-status { height: 26px; padding: 0 12px; margin-bottom: 9px; border-radius: 13px; justify-content: center; }
+.fv-r-emojis { flex-direction: row; margin-bottom: 9px; flex-shrink: 0; }
+.fv-r-emoji { width: 42px; height: 42px; margin-right: 6px; border-radius: 21px; background-color: rgba(12, 16, 21, 0.85); align-items: center; justify-content: center; flex-shrink: 0; }
+.fv-r-emoji:active { background-color: var(--surface-2); }
+.fv-r-emoji > .fv-icon { width: 22px; height: 22px; }
+.fv-r-bubble { width: 36px; height: 36px; border-radius: 18px; background-color: rgba(22, 28, 36, 0.95); align-items: center; justify-content: center; }
+.fv-r-bubble > .fv-icon { width: 22px; height: 22px; }
+.fv-r-own-bubble { position: absolute; left: 3px; top: -42px; }
+/* A name tag: anchored at the rider's head (bottom centre of the anchor), the bubble above the tag. */
+.fv-r-tag-anchor { position: absolute; left: -150px; top: -76px; width: 300px; height: 76px; align-items: center; justify-content: flex-end; }
+.fv-r-tag { flex-direction: row; align-items: center; height: 22px; padding: 0 9px 0 7px; border-radius: 11px; background-color: rgba(12, 16, 21, 0.8); }
+.fv-r-tag-dot { width: 7px; height: 7px; border-radius: 4px; margin-right: 6px; }
+.fv-r-tag-name { font-size: 12px; white-space: nowrap; }
+.fv-r-tag-bubble { margin-bottom: 6px; }
+
+/* Bottom: workout profile or elevation strip, the gear pill beside it. */
+.fv-r-bottom { flex-direction: row; align-items: flex-end; flex-shrink: 0; }
+.fv-r-strip { flex-grow: 1; flex-shrink: 1; height: 72px; margin-bottom: 0; padding: 4px 12px 8px 12px; }
+.fv-r-strip--workout { height: 84px; }
+.fv-r-strip-head { flex-direction: row; align-items: center; height: 20px; flex-shrink: 0; }
+.fv-r-strip-corner { color: var(--text); -unity-text-align: middle-right; white-space: nowrap; margin-left: 12px; }
+.fv-r-strip > .fv-r-caption { height: 20px; flex-shrink: 0; }
+.fv-r-graph { flex-grow: 1; flex-shrink: 1; margin-top: 2px; }
+.fv-r-gears { width: 174px; height: 72px; margin: 0 0 0 9px; padding: 0 8px; flex-direction: row; align-items: center; margin-left: auto; }
+.fv-r-gears--workout { height: 84px; }
+.fv-r-gear-btn { width: 42px; height: 42px; min-width: 42px; min-height: 42px; }
+.fv-r-gear-mid { flex-grow: 1; align-items: center; }
+.fv-r-gear-value { font-size: 24px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); -unity-text-align: middle-center; }
+
+/* Cue in the middle of the screen (fades out); long cues wrap and get a smaller font. */
+.fv-r-cue-layer { align-items: center; justify-content: center; }
+.fv-r-cue { max-width: 56%; padding: 14px 30px; border-radius: 20px; background-color: rgba(12, 16, 21, 0.85); }
+.fv-r-cue-text { font-size: 30px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); -unity-text-align: middle-center; }
+.fv-r-cue-text--long { font-size: 24px; }
+.fv-r-cue-text--longer { font-size: 19px; }
+
+/* A dialog card on a dimmed screen (end the ride?). */
+.fv-dialog { width: 420px; max-width: 92%; padding: var(--space-6); border-radius: 20px; background-color: var(--surface); }
+.fv-dialog-actions { justify-content: flex-end; margin-top: var(--space-4); }
+
+/* ------------------------------------------------------------------ overlays (HudOverlays.cs) */
+
+.fv-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; flex-direction: column; align-items: center; }
+.fv-loading { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--bg); align-items: center; justify-content: center; }
+.fv-loading-logo { width: 60%; max-width: 540px; height: 160px; margin-top: -24px; }
+.fv-loading-track { width: 240px; height: 5px; margin-top: 28px; border-radius: 3px; background-color: var(--surface-2); overflow: hidden; }
+.fv-loading-sweep { width: 30%; height: 100%; border-radius: 3px; background-color: var(--accent); }
+.fv-loading-step { margin-top: var(--space-3); -unity-text-align: middle-center; }
+.fv-bench { position: absolute; left: 16px; top: 16px; width: 320px; flex-direction: row; align-items: center; padding: 14px 16px; }
+.fv-friend-request { width: 420px; max-width: 92%; margin-top: 96px; border-width: 2px; border-color: rgba(255, 106, 43, 0.6); }
+.fv-friend-request-icon { width: 24px; height: 24px; flex-shrink: 0; -unity-background-image-tint-color: var(--accent); }
+.fv-toast { max-width: 570px; margin: auto 24px 20px 24px; padding: 10px 20px; border-radius: 18px; background-color: var(--surface-3); }
+.fv-toast-text { -unity-text-align: middle-center; }

@@ -481,8 +481,7 @@ Not done (owner): shadows to 80 m, high at 30 fps for slower phones, HDR off, a 
    a channel). Still one material per far chunk. Editor benchmark: GPU time the same as with the coded far houses
    (A/B with an empty `RenderShots/oldfar` file). Render shots: `"lineup": "Farmhouse", "variant": 0` shows a
    model's levels side by side.
-Other practices noted, not done: an HUD without IMGUI (decide after the next log's `hud`
-time), GPU Resident Drawer (needs Vulkan and Forward+). Note: the editor uses the "PC" quality level (lodBias 2),
+The HUD left IMGUI on 9 Dec 2026 (section 10). Other practices noted, not done: GPU Resident Drawer (needs Vulkan and Forward+). Note: the editor uses the "PC" quality level (lodBias 2),
 the phones "Mobile" (lodBias 1), so editor triangle counts are higher than on the phone.
 
 ### Budget for 60 fps on a mid-range phone *(estimate)*
@@ -634,10 +633,18 @@ Still only measurable on the phone: frame rate, heat and battery.
   `HudGroupPage`, `HudWorkouts`, `HudTrainingPage` with ride detail, `HudDevices`); charts are drawn with
   `Painter2D` (`Kit.Canvas`). The ride summary (`HudSummary.cs`) and the workout editor
   (`WorkoutEditorView.cs`, timeline drawn with `Painter2D`, labels and grips as elements over it) followed as
-  full-screen views without the rail (render shots: pages `"summary"` and `"editor"`). Still IMGUI: the ride
-  HUD (redrawn every frame, not a menu), toasts and the friend-request card.
-- Still open (29 Nov 2026): the editor's drag & drop and the scrolling pages tried by touch on a phone, the
-  ride HUD on UI Toolkit (if ever), the owner's camera-feel verdict
+  full-screen views without the rail (render shots: pages `"summary"` and `"editor"`). On 9 Dec 2026 the rest
+  followed (Unity calls IMGUI a legacy system not meant for runtime UI): the ride screen (`HudRide.cs`: built
+  once per ride, texts written only when their rounded value changes, profiles drawn with `Painter2D` as a few
+  filled shapes and only when they would look different, name tags and emojis moved by transform) and the
+  overlays (`HudOverlays.cs`: loading screen, benchmark card, friend requests, toasts). No `OnGUI` is left;
+  `Ui.cs` keeps only colours, icon textures, the toast message and time formats. Written without Unity in the
+  cloud session (compile-checked against Unity reference assemblies); to do on the owner's PC: look at a ride in
+  the editor (solo, workout, climb, junction, group ride; phone and tablet shape; text sizes) and compare a phone
+  ride's perf lines with one before the change (the total CPU time; the `hud` time now covers only the HUD's own
+  updates, UI Toolkit's layout and drawing run in the panel's update).
+- Still open (9 Dec 2026): the editor's drag & drop and the scrolling pages tried by touch on a phone, the
+  new ride screen checked in the editor and on a phone (see above), the owner's camera-feel verdict
   from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
   Drawer / BatchRendererGroup / atlasing, tunnels.
 - ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no
