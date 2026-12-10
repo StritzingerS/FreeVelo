@@ -180,7 +180,7 @@ namespace FreeVelo.UI
             ResetRideKeys();
 
             _rideRoot = new VisualElement { pickingMode = PickingMode.Ignore };
-            _rideRoot.AddToClassList("fv-ride");
+            _rideRoot.AddToClassList("fv-ride-screen");
 
             // Name tags over the other riders' heads (under the cards).
             _rideTags = Layer();
@@ -240,6 +240,16 @@ namespace FreeVelo.UI
 
             _rideLeft.RegisterCallback<GeometryChangedEvent>(_ => FitLeft());
             _rideRight.RegisterCallback<GeometryChangedEvent>(_ => FitRight());
+            // The columns keep their size when only a card in them changes (placed, a line more, larger text): the
+            // cards report that themselves (the workout card stuck out of the right column, 10 Dec 2026).
+            foreach (var card in new[] { _workoutCard, _junctionCard, _climbCard, _groupCard })
+            {
+                card.RegisterCallback<GeometryChangedEvent>(_ =>
+                {
+                    if (card.parent == _rideLeft) FitLeft();
+                    else if (card.parent == _rideRight) FitRight();
+                });
+            }
             _uiPanel.Root.Add(_rideRoot);
         }
 
@@ -424,7 +434,7 @@ namespace FreeVelo.UI
             _cueText = RideText("fv-r-cue-text");
             card.Add(_cueText);
             layer.Add(card);
-            layer.style.display = DisplayStyle.None;
+            Show(layer, false);
             return layer;
         }
 
@@ -447,7 +457,7 @@ namespace FreeVelo.UI
             actions.AddToClassList("fv-dialog-actions");
             card.Add(actions);
             dim.Add(card);
-            dim.style.display = DisplayStyle.None;
+            Show(dim, false);
             return dim;
         }
 
@@ -643,7 +653,7 @@ namespace FreeVelo.UI
             // Own emojis rise from the buttons, so the rider sees they were sent.
             _emojiBubbles = Layer();
             row.Add(_emojiBubbles);
-            row.style.display = DisplayStyle.None;
+            Show(row, false);
             return row;
         }
 
@@ -683,12 +693,13 @@ namespace FreeVelo.UI
 
         // ------------------------------------------------------------------ helpers
 
+        /// <summary>
+        /// Shown or hidden by a class, not an inline style: an inline display would beat the stylesheet's compact rule
+        /// (.fv-r-optional lines stayed in compact mode, 10 Dec 2026).
+        /// </summary>
         private static void Show(VisualElement e, bool on)
         {
-            var want = on ? DisplayStyle.Flex : DisplayStyle.None;
-            var current = e.style.display;
-            if (current.keyword == StyleKeyword.Undefined && current.value == want) return; // set before, unchanged
-            e.style.display = want;
+            if (e.ClassListContains("fv-r-off") == on) e.EnableInClassList("fv-r-off", !on);
         }
 
         private static void SetColor(VisualElement e, Color c)
@@ -893,7 +904,7 @@ namespace FreeVelo.UI
             if (placement == _placement) return;
             _placement = placement;
             _compactBelow = -1;
-            _rideRoot.RemoveFromClassList("fv-ride--compact");
+            _rideRoot.RemoveFromClassList("fv-ride-screen--compact");
 
             _workoutCard.RemoveFromHierarchy();
             _junctionCard.RemoveFromHierarchy();
@@ -932,15 +943,15 @@ namespace FreeVelo.UI
             float height = _rideRight.contentRect.height;
             float need = 0;
             foreach (var child in _rideRight.Children()) need = Mathf.Max(need, child.layout.yMax);
-            bool compact = _rideRoot.ClassListContains("fv-ride--compact");
+            bool compact = _rideRoot.ClassListContains("fv-ride-screen--compact");
             if (!compact && need > height + 0.5f)
             {
                 _compactBelow = height + 1;
-                _rideRoot.AddToClassList("fv-ride--compact");
+                _rideRoot.AddToClassList("fv-ride-screen--compact");
             }
             else if (compact && height > _compactBelow + 40)
             {
-                _rideRoot.RemoveFromClassList("fv-ride--compact");
+                _rideRoot.RemoveFromClassList("fv-ride-screen--compact");
             }
         }
 
@@ -1568,5 +1579,66 @@ namespace FreeVelo.UI
                 for (float y = r.y; y < r.yMax; y += 9) Kit.FillRect(p, new Rect(jx - 1, y, 2, Mathf.Min(5, r.yMax - y)), color);
             }
         }
+
+#if UNITY_EDITOR || FREEVELO_SHOTS
+        private Coroutine _shotRide;
+
+        /// <summary>
+        /// Render shots of the ride screen: a real ride with the simulated trainer, put where the variant shows
+        /// something: 0 free ride, 1 workout (in an interval), 2 a climb (round the Stelvio), 3 a junction ahead,
+        /// 4 a workout on the climb, 5 the end-ride dialog. Dropped afterwards, never saved.
+        /// </summary>
+        internal void ShotRide(int variant)
+        {
+            if (_shotRide != null) StopCoroutine(_shotRide);
+            _shotRide = StartCoroutine(ShotRideSteps(variant));
+        }
+
+        internal void ShotRideClose()
+        {
+            if (_shotRide != null) StopCoroutine(_shotRide);
+            _shotRide = null;
+            _confirmEnd = false;
+            _ride?.ShotDrop();
+        }
+
+        private System.Collections.IEnumerator ShotRideSteps(int variant)
+        {
+            _ride.ShotDrop();
+            _confirmEnd = false;
+            if (_ble.Hub.TrainerAddress == null && _ble.BackendName == "Simulator") _ble.Connect(FreeVelo.Ble.SimulatedBleBackend.TrainerAddress);
+
+            bool workout = variant == 1 || variant == 4, climb = variant == 2 || variant == 4;
+            var w = workout ? WorkoutStore.Library.Templates.FirstOrDefault(x => x.Id == "sweetspot-3x15") ?? WorkoutStore.Library.Templates.FirstOrDefault() : null;
+            if (climb) _ride.StartRoute(FreeVelo.Core.World.BuiltInRoutes.StelvioId, w);
+            else _ride.StartRide(w);
+            if (workout) _ride.SkipBlock(); // past the warm-up, into the first interval
+            yield return null;
+
+            // Ride time: in a workout as far as the workout is (past its warm-up), otherwise half an hour.
+            double time = workout && _ride.Engine != null ? _ride.Engine.ElapsedS : 1834;
+            if (climb && _ride.Route.Climbs.Count > 0)
+            {
+                // A while up the climb (the round starts at its foot, so the climb's timer started with the ride).
+                var c = _ride.Route.Climbs[0];
+                double up = workout ? 0.2 : 0.42;
+                _ride.ShotJump(c.StartM + 5, 1, 0, 4.2);
+                yield return null;
+                yield return null;
+                _ride.ShotJump(c.StartM + (c.LengthM * up), time, c.GainM * up, 4.2, System.Math.Min(time - 60, 842));
+            }
+            else
+            {
+                var junction = _ride.NextJunction();
+                double start = _ride.DistanceM, at = start + (time * 8.6);
+                if (junction != null && variant == 3) at = junction.DistanceM - 180;
+                else if (junction != null && junction.DistanceM - 900 > start) at = System.Math.Min(at, junction.DistanceM - 900);
+                _ride.ShotJump(System.Math.Max(start, at), time, time * 0.17, 9.1);
+            }
+
+            if (variant == 5) _confirmEnd = true;
+            _shotRide = null;
+        }
+#endif
     }
 }

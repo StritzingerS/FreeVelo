@@ -407,6 +407,49 @@ namespace FreeVelo.Ride
             }
         }
 
+#if UNITY_EDITOR || FREEVELO_SHOTS
+        /// <summary>
+        /// Render shots: puts the ride at a distance along its route and a ride time, as if ridden there (nothing is
+        /// recorded in between). The ride is then dropped with <see cref="Close"/>, never saved.
+        /// </summary>
+        internal void ShotJump(double distanceM, double elapsedS, double ascentM, double speedMps, double climbS = 0)
+        {
+            lock (BleService.Sync)
+            {
+                DistanceM = distanceM;
+                ElapsedS = elapsedS;
+                AscentM = ascentM;
+                _physics.SpeedMps = speedMps;
+                if (ActiveClimb != null) ActiveClimbStartS = elapsedS - climbS;
+            }
+        }
+
+        /// <summary>Render shots: drops the ride without saving it, back on the road network like after a ride.</summary>
+        internal void ShotDrop()
+        {
+            if (State == RideState.Idle) return;
+            lock (BleService.Sync)
+            {
+                if (_fixedRoute && Map != null)
+                {
+                    Path = NetworkPath.OnMainLoop(Map, 0, 0);
+                    Route = Path.Route;
+                    DistanceM = 0;
+                }
+
+                _fixedRoute = false;
+                ActiveClimb = null;
+                IsPaused = false;
+                IsBraking = false;
+                _physics.SpeedMps = 0;
+            }
+
+            _ble.Hub.SetSimulation(0);
+            _ble.Hub.LowCadenceProtectionEnabled = true;
+            Close();
+        }
+#endif
+
         public void Close()
         {
             State = RideState.Idle;

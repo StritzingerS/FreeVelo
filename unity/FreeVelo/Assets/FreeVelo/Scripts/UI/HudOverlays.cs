@@ -106,7 +106,6 @@ namespace FreeVelo.UI
             if (_splashLogo != null)
             {
                 logo.style.backgroundImage = new StyleBackground(_splashLogo);
-                logo.style.unityBackgroundScaleMode = ScaleMode.ScaleToFit;
             }
 
             _loading.Add(logo);

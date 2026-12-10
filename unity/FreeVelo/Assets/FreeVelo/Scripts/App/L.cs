@@ -270,7 +270,7 @@ namespace FreeVelo.App
             ["power_source"] = ("Power source", "Leistungsquelle"),
             ["language"] = ("Language", "Sprache"),
             ["graphics_quality"] = ("Graphics quality", "Grafikqualität"),
-            ["graphics_quality_hint"] = ("High: full resolution, 60 frames a second. Low: lighter for older phones, a steady 30. If high stutters, the app switches to low by itself.", "Hoch: volle Auflösung, 60 Bilder pro Sekunde. Niedrig: schonender für ältere Handys, gleichmäßige 30. Ruckelt es auf Hoch, schaltet die App selbst auf Niedrig."),
+            ["graphics_quality_hint"] = ("High: full resolution, 60 frames a second while riding. Low: lighter for older phones, a steady 30. Menus always run at 30. If high stutters, the app switches to low by itself.", "Hoch: volle Auflösung, beim Fahren 60 Bilder pro Sekunde. Niedrig: schonender für ältere Handys, gleichmäßige 30. Menüs laufen immer mit 30. Ruckelt es auf Hoch, schaltet die App selbst auf Niedrig."),
             ["quality_auto_low"] = ("Graphics set to low – high was stuttering on this phone", "Grafik auf Niedrig gestellt – Hoch ruckelte auf diesem Handy"),
             ["camera_motion"] = ("Camera motion", "Kamerabewegung"),
             ["camera_calm"] = ("Calm", "Ruhig"),

@@ -101,18 +101,8 @@ namespace FreeVelo.UI
             // ---- top bar: back, name, undo / redo, unit, save
             var bar = new VisualElement();
             bar.AddToClassList("fv-editor-bar");
-            var back = Kit.Dynamic(b, () => _confirmDiscard.ToString(), (box, _) => box.Add(Kit.Button(null, null, () =>
-            {
-                if (!ed.IsDirty || _confirmDiscard)
-                {
-                    CloseEditor();
-                    return;
-                }
-
-                _confirmDiscard = true;
-                Ui.Toast(L.Get("discard_hint"));
-                b.Run();
-            }, () => _confirmDiscard ? ButtonKind.Danger : ButtonKind.Secondary, _confirmDiscard ? Icon.Undo : Icon.ChevronLeft)));
+            var back = Kit.Dynamic(b, () => _confirmDiscard.ToString(), (box, _) => box.Add(Kit.Button(null, null, () => EditorBack(b),
+                () => _confirmDiscard ? ButtonKind.Danger : ButtonKind.Secondary, _confirmDiscard ? Icon.Undo : Icon.ChevronLeft)));
             bar.Add(back);
 
             // Any other tap: the back button no longer discards.
@@ -176,8 +166,8 @@ namespace FreeVelo.UI
                 var icon = Kit.IconImage(Icon.Reset);
                 icon.style.unityBackgroundImageTintColor = Theme.Accent;
                 row.Add(icon);
+                // No "Done" here: the back button at the top left leads out of the intervals (owner, 30 Nov 2026).
                 row.Add(Kit.Text($"{L.Get("intervals")} ×{ed.OpenRepeat.Count} — {L.Get("editing_intervals")}", "fv-body fv-accent fv-grow fv-gap-left"));
-                row.Add(Kit.Button(bb, () => L.Get("done"), ed.CloseRepeat, () => ButtonKind.Primary, Icon.Check));
                 box.Add(row);
             }, "fv-editor-hint"));
 
@@ -198,6 +188,33 @@ namespace FreeVelo.UI
             // ---- selected block
             page.Add(Kit.Dynamic(b, () => $"{ed.Selected}|{ed.SelectedBlock?.GetType().Name}|{ed.OpenDepth}|{UsesWatts(ed.Workout)}|{ed.Blocks.Count}",
                 (box, bb) => BuildBlockPanel(box, bb), "fv-card fv-editor-panel"));
+        }
+
+        /// <summary>
+        /// The back button: inside a repeat block back to the whole workout; otherwise out of the
+        /// editor, with unsaved changes only on a second tap.
+        /// </summary>
+        private void EditorBack(Binder b)
+        {
+            var ed = _editor;
+            if (ed == null) return;
+            if (ed.OpenRepeat != null)
+            {
+                ed.CloseRepeat();
+                _confirmDiscard = false;
+                b.Run();
+                return;
+            }
+
+            if (!ed.IsDirty || _confirmDiscard)
+            {
+                CloseEditor();
+                return;
+            }
+
+            _confirmDiscard = true;
+            Ui.Toast(L.Get("discard_hint"));
+            b.Run();
         }
 
         private static bool IsInside(VisualElement e, VisualElement parent)

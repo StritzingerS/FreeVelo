@@ -217,6 +217,12 @@ namespace FreeVelo.UI
             return scroll;
         }
 
+        /// <summary>
+        /// Least width of the rail without the camera cut-out (dp; the stylesheet's .fv-rail has the same); a longer
+        /// label (another language) makes it wider.
+        /// </summary>
+        private const float RailWidth = 104;
+
         /// <summary>Full screen; the safe area as padding (the rail reaches the left edge, its items do not).</summary>
         private void PlaceMenu()
         {
@@ -226,7 +232,11 @@ namespace FreeVelo.UI
             _menu.style.paddingTop = (size.y - safe.yMax) / s;
             _menu.style.paddingBottom = safe.y / s;
             _menu.style.paddingRight = (size.x - safe.xMax) / s;
-            _rail.style.paddingLeft = safe.x / s;
+            // The camera cut-out on the left: the rail grows by it (its items keep their full width; with the padding
+            // inside a fixed width the labels were cut on both sides, owner's phone 30 Nov 2026).
+            float inset = safe.x / s;
+            _rail.style.paddingLeft = inset;
+            _rail.style.minWidth = RailWidth + inset;
         }
 
         private void BuildMenu(string key)
@@ -286,7 +296,8 @@ namespace FreeVelo.UI
                 pill.AddToClassList("fv-rail-pill");
                 pill.Add(Kit.IconImage(entry.Icon));
                 item.Add(pill);
-                item.Add(Kit.Text(entry.Label, "fv-rail-label fv-one-line"));
+                // No "…": a rail label must always fit, and the overflow check reports one that does not.
+                item.Add(Kit.Text(entry.Label, "fv-rail-label"));
                 item.AddManipulator(new Clickable(() =>
                 {
                     Navigate(target);
@@ -359,6 +370,13 @@ namespace FreeVelo.UI
             _builtScreen = UiScreen.None;
             _screen?.RemoveFromHierarchy();
             _screen = null;
+            if (page == "ride")
+            {
+                ShotRide(category);
+                return;
+            }
+
+            ShotRideClose();
             if (page == "summary")
             {
                 _shotSummary = ShotSummary(category);
@@ -371,7 +389,7 @@ namespace FreeVelo.UI
                 var list = WorkoutStore.Library.Templates;
                 var w = list.FirstOrDefault(x => x.Id == (category == 1 ? "sweetspot-3x15" : "vo2max-4x4")) ?? list.FirstOrDefault();
                 OpenEditor(w, true);
-                // 1: inside the repeat block; 2: nothing selected; 3: the repeat block selected; 4: a ramp.
+                // 1: inside the repeat block; 2: nothing selected; 3: the repeat block selected; 4: a ramp; 5: back pressed inside the intervals.
                 if (category == 1)
                 {
                     _editor.Selected = _editor.Blocks.FindIndex(b => b is RepeatBlock);
@@ -382,6 +400,20 @@ namespace FreeVelo.UI
                 else _editor.Selected = Mathf.Min(1, _editor.Blocks.Count - 1);
 
                 UpdateMenuScreen();
+                if (category == 5)
+                {
+                    // Inside the intervals, then the back button: the whole workout again, still in the editor.
+                    var ed5 = _editor;
+                    ed5.Selected = ed5.Blocks.FindIndex(b => b is RepeatBlock);
+                    if (ed5.Selected >= 0) ed5.OpenSelectedRepeat();
+                    _screenBinder.Run();
+                    _screen.schedule.Execute(() =>
+                    {
+                        EditorBack(_screenBinder);
+                        UpdateMenuScreen();
+                    }).StartingIn(120);
+                }
+
                 if (category == 3 || category == 4)
                 {
                     // Switched to after the first layout, like a tap on the timeline: the block panel is built again
@@ -414,6 +446,7 @@ namespace FreeVelo.UI
         {
             _shotSummary = null;
             _editor = null;
+            ShotRideClose();
             Navigate(Page.Home);
             _builtPage = null;
             _menuKey = null;

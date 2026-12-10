@@ -51,7 +51,7 @@ namespace FreeVelo.UI
             // Quick start: the training plan's next session (or a workout that suits the form), then the workouts
             // ridden last.
             page.Add(Section(L.Get("quick_start")));
-            page.Add(Kit.Dynamic(b, () => string.Join(";", QuickStartCards().Select(c => c.Workout.Id + c.Overline + c.Note)) + AppSettings.FtpW, (box, _) =>
+            page.Add(Kit.Dynamic(b, () => string.Join(";", QuickStartCards().Select(c => c.Workout.Id + "#" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(c.Workout) + c.Overline + c.Note)) + AppSettings.FtpW, (box, _) =>
             {
                 var grid = Kit.Grid(190, 12, 2);
                 foreach (var card in QuickStartCards()) grid.Add(QuickCardElement(card));

@@ -639,12 +639,13 @@ Still only measurable on the phone: frame rate, heat and battery.
   filled shapes and only when they would look different, name tags and emojis moved by transform) and the
   overlays (`HudOverlays.cs`: loading screen, benchmark card, friend requests, toasts). No `OnGUI` is left;
   `Ui.cs` keeps only colours, icon textures, the toast message and time formats. Written without Unity in the
-  cloud session (compile-checked against Unity reference assemblies); to do on the owner's PC: look at a ride in
-  the editor (solo, workout, climb, junction, group ride; phone and tablet shape; text sizes) and compare a phone
+  cloud session (compile-checked against Unity reference assemblies). 10 Dec 2026: compiled in the editor and
+  checked with render shots of the ride states (solo, workout, climb, junction, end dialog; phone and tablet; text
+  sizes; see UI_LAYOUT.md), three layout bugs fixed. Still to do: a group ride, and compare a phone
   ride's perf lines with one before the change (the total CPU time; the `hud` time now covers only the HUD's own
   updates, UI Toolkit's layout and drawing run in the panel's update).
 - Still open (9 Dec 2026): the editor's drag & drop and the scrolling pages tried by touch on a phone, the
-  new ride screen checked in the editor and on a phone (see above), the owner's camera-feel verdict
+  new ride screen on a phone and in a group ride (see above), the owner's camera-feel verdict
   from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
   Drawer / BatchRendererGroup / atlasing, tunnels.
 - ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no

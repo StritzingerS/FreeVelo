@@ -64,13 +64,18 @@ namespace FreeVelo.UI
             return _ftpTests ??= new[] { FtpTests.Create(FtpTestKind.Ramp), FtpTests.Create(FtpTestKind.TwentyMinute), FtpTests.Create(FtpTestKind.TwoByEight) };
         }
 
-        /// <summary>What the cards depend on: the list, changed templates, a pending confirmation, the FTP (TSS).</summary>
+        /// <summary>
+        /// What the cards depend on: the list, changed templates, a pending confirmation, the FTP (TSS). Each workout
+        /// also by its object: saving in the editor puts a new object in the library under the same id and name, and
+        /// the cards (their profile, and the workout "edit" opens) must follow it.
+        /// </summary>
         private string WorkoutListKey()
         {
             var library = WorkoutStore.Library;
             var list = WorkoutList();
             return $"{_workoutTab}|{_confirmDelete}|{_confirmReset}|{AppSettings.FtpW}|{L.Stretch}|"
-                + string.Join(";", list.Select(w => w.Id + (_workoutTab == WorkoutTab.Library && library.IsModified(w.Id) ? "*" : "") + w.Name.Get(AppSettings.Language)));
+                + string.Join(";", list.Select(w => w.Id + "#" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(w)
+                    + (_workoutTab == WorkoutTab.Library && library.IsModified(w.Id) ? "*" : "") + w.Name.Get(AppSettings.Language)));
         }
 
         private VisualElement WorkoutCard(Binder b, Workout w)

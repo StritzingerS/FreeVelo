@@ -37,7 +37,10 @@ namespace FreeVelo.UI
         public Vector2 ScreenPixels => _shotTarget != null ? new Vector2(_shotTarget.width, _shotTarget.height) : new Vector2(Screen.width, Screen.height);
 
         /// <summary>Safe area in screen pixels (origin bottom left, like <see cref="Screen.safeArea"/>).</summary>
-        public Rect SafeArea => _shotTarget != null ? new Rect(0, 0, _shotTarget.width, _shotTarget.height) : Screen.safeArea;
+        public Rect SafeArea => _shotTarget != null ? new Rect(_shotSafeLeft, 0, _shotTarget.width - _shotSafeLeft, _shotTarget.height) : Screen.safeArea;
+
+        /// <summary>Render shots: a camera cut-out on the left, in pixels (as a phone held sideways has).</summary>
+        private float _shotSafeLeft;
 
         public static UiPanel Create()
         {
@@ -90,10 +93,11 @@ namespace FreeVelo.UI
         }
 
         /// <summary>Render shots: draw the panel into <paramref name="target"/> as on a phone with this dpi.</summary>
-        public void BeginShot(RenderTexture target, float dpi)
+        public void BeginShot(RenderTexture target, float dpi, float safeLeft = 0)
         {
             _shotTarget = target;
             _shotDpi = dpi;
+            _shotSafeLeft = Mathf.Clamp(safeLeft, 0, target.width / 4f);
             _settings.targetTexture = target;
             // A bright stand-in for the 3D world behind the menus: what does not cover it shows plainly.
             _settings.clearColor = true;

@@ -79,12 +79,13 @@ namespace FreeVelo.App
         {
             public string name = "ui";
 
-            /// <summary>Menu page: settings, devices, workouts, training, group, home, ridedetail.</summary>
+            /// <summary>Menu page: settings, devices, workouts, training, group, home, ridedetail; or summary, editor, ride.</summary>
             public string page = "settings";
 
             /// <summary>
             /// Settings category (0 profile … 4 app), or the tab of the workouts (0–2) and training (0 plan, 1 history)
-            /// pages; "summary": 0 FTP test, 1 climbs, 2 short free ride; "editor": 0 a block selected, 1 inside the intervals, 2 none, 3 the intervals selected, 4 a ramp.
+            /// pages; "ride": 0 free ride, 1 workout, 2 climb, 3 junction ahead, 4 workout on a climb, 5 end-ride dialog;
+            /// "summary": 0 FTP test, 1 climbs, 2 short free ride; "editor": 0 a block selected, 1 inside the intervals, 2 none, 3 the intervals selected, 4 a ramp, 5 back pressed inside the intervals.
             /// </summary>
             public int category;
 
@@ -102,6 +103,12 @@ namespace FreeVelo.App
 
             /// <summary>Every text about 40 % longer (where would a longer translation not fit?).</summary>
             public bool stretch;
+
+            /// <summary>A camera cut-out on the left in pixels (safe area), as on a phone held sideways (about 100).</summary>
+            public float safeLeft;
+
+            /// <summary>Seconds to wait before the picture (the ride screen: a few, until power and speed have settled).</summary>
+            public float wait = 0.5f;
         }
 
         [Serializable]
@@ -253,10 +260,10 @@ namespace FreeVelo.App
 
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-                panel.BeginShot(rt, Mathf.Max(80f, shot.dpi));
+                panel.BeginShot(rt, Mathf.Max(80f, shot.dpi), shot.safeLeft);
                 hud.ShotPage(shot.page, shot.category);
                 for (int f = 0; f < 5; f++) yield return null; // layout, drawing
-                yield return new WaitForSecondsRealtime(0.5f); // the overflow check runs once the layout has settled
+                yield return new WaitForSecondsRealtime(Mathf.Clamp(shot.wait, 0.5f, 20f)); // the overflow check runs once the layout has settled
                 yield return new WaitForEndOfFrame();
                 try
                 {
