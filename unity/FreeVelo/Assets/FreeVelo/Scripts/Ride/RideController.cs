@@ -441,6 +441,7 @@ namespace FreeVelo.Ride
                 ActiveClimb = null;
                 IsPaused = false;
                 IsBraking = false;
+                IsGroupRide = false;
                 _physics.SpeedMps = 0;
             }
 

@@ -55,16 +55,18 @@ than the bar on purpose) are skipped.
 Render shots can show any menu page at phone size: `"ui": [...]` with the page name (also `"summary"`,
 `"editor"` and `"ride"`) and an optional `textSize`. `"ride"` starts a real ride with the simulated trainer and puts
 it where the category shows something (0 free ride, 1 workout, 2 climb, 3 junction ahead, 4 workout on a climb,
-5 end-ride dialog); the ride is dropped afterwards, never saved. Give it `"wait": 4` so power and speed settle.
+5 end-ride dialog, 6 group ride, 7 group ride with a workout); the ride is dropped afterwards, never saved. The
+group rides have made-up riders and emojis and no server (`GroupRideService.ShotBegin`; the rider's own lobby is
+put back). Give it `"wait": 4` so power and speed settle.
 
-Checked on 10 Dec 2026: the six ride states in German and English, phone (2400 × 1080 at 400 dpi) and tablet
-shape, all three text sizes, stretched texts and a camera cut-out: no overflow. Found and fixed on the way: the
-ride screen's root shared the class `fv-ride` with the history rows (an opaque card over the 3D world, and history
-rows laid over each other); the compact mode did not start when only a card grew, and inline `display` from
-`Show()` kept the optional lines in compact mode.
+Checked on 10 Dec 2026: the eight ride states in German and English, phone (2400 × 1080 at 400 and 420 dpi) and
+tablet shape, all three text sizes, stretched texts and a camera cut-out: no overflow. Found and fixed on the way:
+the ride screen's root shared the class `fv-ride` with the history rows (an opaque card over the 3D world); the
+compact mode did not start when only a card grew, and inline `display` from `Show()` kept the optional lines in
+compact mode; the emoji row went across the whole screen and took the columns' height (now at the foot of the
+centre); the side columns grow with the screen width (26 %, 240–330 dp), so the junction hints are whole on
+tablets.
 
 ## Possible next steps
 
-- A group ride in the render shots (needs a lobby; today only on a real server).
-- The junction card's hints are cut with "…" on tablets with room to spare: the side columns could grow with the
-  screen width.
+- A ride on a phone, and a real group ride with others (the shots have no server).

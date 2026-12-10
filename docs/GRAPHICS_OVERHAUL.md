@@ -641,11 +641,11 @@ Still only measurable on the phone: frame rate, heat and battery.
   `Ui.cs` keeps only colours, icon textures, the toast message and time formats. Written without Unity in the
   cloud session (compile-checked against Unity reference assemblies). 10 Dec 2026: compiled in the editor and
   checked with render shots of the ride states (solo, workout, climb, junction, end dialog; phone and tablet; text
-  sizes; see UI_LAYOUT.md), three layout bugs fixed. Still to do: a group ride, and compare a phone
+  sizes; group ride with made-up riders; see UI_LAYOUT.md), five layout bugs fixed. Still to do: compare a phone
   ride's perf lines with one before the change (the total CPU time; the `hud` time now covers only the HUD's own
   updates, UI Toolkit's layout and drawing run in the panel's update).
 - Still open (9 Dec 2026): the editor's drag & drop and the scrolling pages tried by touch on a phone, the
-  new ride screen on a phone and in a group ride (see above), the owner's camera-feel verdict
+  new ride screen on a phone and in a real group ride (see above), the owner's camera-feel verdict
   from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
   Drawer / BatchRendererGroup / atlasing, tunnels.
 - ~~The Asset Store bike in `Resources/FreeVeloBicycle` and the public repository~~ - checked 28 Nov 2026: no

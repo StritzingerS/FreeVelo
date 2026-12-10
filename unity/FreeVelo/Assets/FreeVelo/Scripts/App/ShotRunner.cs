@@ -84,7 +84,8 @@ namespace FreeVelo.App
 
             /// <summary>
             /// Settings category (0 profile … 4 app), or the tab of the workouts (0–2) and training (0 plan, 1 history)
-            /// pages; "ride": 0 free ride, 1 workout, 2 climb, 3 junction ahead, 4 workout on a climb, 5 end-ride dialog;
+            /// pages; "ride": 0 free ride, 1 workout, 2 climb, 3 junction ahead, 4 workout on a climb, 5 end-ride dialog,
+            /// 6 group ride, 7 group ride with a workout (made-up riders, no server);
             /// "summary": 0 FTP test, 1 climbs, 2 short free ride; "editor": 0 a block selected, 1 inside the intervals, 2 none, 3 the intervals selected, 4 a ramp, 5 back pressed inside the intervals.
             /// </summary>
             public int category;

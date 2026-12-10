@@ -204,7 +204,8 @@ namespace FreeVelo.UI
             leftColumn.Add(_rideLeft);
             middle.Add(leftColumn);
 
-            middle.Add(BuildRideCentre());
+            var centre = BuildRideCentre();
+            middle.Add(centre);
 
             _rideRight = Stack("fv-r-right");
             var rightColumn = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -213,9 +214,10 @@ namespace FreeVelo.UI
             rightColumn.Add(_rideRight);
             middle.Add(rightColumn);
 
-            // Group rides: the emoji buttons in a row of their own above the bottom strip.
+            // Group rides: the emoji buttons at the foot of the centre, between the columns (a row across the screen
+            // took the columns' height: the workout card no longer fitted beside the rider list, 10 Dec 2026).
             _emojiRow = BuildEmojiRow();
-            content.Add(_emojiRow);
+            centre.Add(_emojiRow);
 
             _rideBottom = new VisualElement { pickingMode = PickingMode.Ignore };
             _rideBottom.AddToClassList("fv-r-bottom");
@@ -1586,7 +1588,8 @@ namespace FreeVelo.UI
         /// <summary>
         /// Render shots of the ride screen: a real ride with the simulated trainer, put where the variant shows
         /// something: 0 free ride, 1 workout (in an interval), 2 a climb (round the Stelvio), 3 a junction ahead,
-        /// 4 a workout on the climb, 5 the end-ride dialog. Dropped afterwards, never saved.
+        /// 4 a workout on the climb, 5 the end-ride dialog, 6 a group ride, 7 a group ride with a workout (made-up riders,
+        /// no server). Dropped afterwards, never saved; the rider's own lobby is put back.
         /// </summary>
         internal void ShotRide(int variant)
         {
@@ -1600,19 +1603,32 @@ namespace FreeVelo.UI
             _shotRide = null;
             _confirmEnd = false;
             _ride?.ShotDrop();
+            _group?.ShotEnd();
         }
 
         private System.Collections.IEnumerator ShotRideSteps(int variant)
         {
             _ride.ShotDrop();
+            _group?.ShotEnd();
             _confirmEnd = false;
             if (_ble.Hub.TrainerAddress == null && _ble.BackendName == "Simulator") _ble.Connect(FreeVelo.Ble.SimulatedBleBackend.TrainerAddress);
 
-            bool workout = variant == 1 || variant == 4, climb = variant == 2 || variant == 4;
+            bool group = (variant == 6 || variant == 7) && _group != null;
+            bool workout = variant == 1 || variant == 4 || variant == 7, climb = variant == 2 || variant == 4;
             var w = workout ? WorkoutStore.Library.Templates.FirstOrDefault(x => x.Id == "sweetspot-3x15") ?? WorkoutStore.Library.Templates.FirstOrDefault() : null;
+            if (group)
+            {
+                _group.ShotBegin(new LobbyDetails
+                {
+                    id = "shot", code = "000000", name = "Sonntagsrunde", mode = LobbyMode.Free, maxRiders = 8,
+                    routeId = FreeVelo.Core.World.BuiltInRoutes.DefaultId, workoutId = w?.Id ?? "",
+                });
+            }
+
             if (climb) _ride.StartRoute(FreeVelo.Core.World.BuiltInRoutes.StelvioId, w);
             else _ride.StartRide(w);
             if (workout) _ride.SkipBlock(); // past the warm-up, into the first interval
+            if (group) ShotGroupStart();
             yield return null;
 
             // Ride time: in a workout as far as the workout is (past its warm-up), otherwise half an hour.
@@ -1637,7 +1653,63 @@ namespace FreeVelo.UI
             }
 
             if (variant == 5) _confirmEnd = true;
-            _shotRide = null;
+            if (!group)
+            {
+                _shotRide = null;
+                yield break;
+            }
+
+            // The others ride along: positions 4 times a second (as the server sends them) round the own one, and a
+            // few emojis.
+            var emojis = new[] { (2, Emoji.ThumbsUp), (1, Emoji.Fire), (5, Emoji.Heart) };
+            for (int tick = 0; ; tick++)
+            {
+                double now = GroupRideService.NowS;
+                _group.State.Apply(ShotSnapshot(), now);
+                if (tick < emojis.Length * 2 && tick % 2 == 0)
+                {
+                    var (slot, emoji) = emojis[tick / 2];
+                    _group.State.Apply(new EmojiEventMessage { Slot = (ushort)slot, Emoji = emoji }, now);
+                }
+
+                yield return new WaitForSecondsRealtime(0.25f);
+            }
+        }
+
+        /// <summary>The made-up others: (slot, name, metres from the own rider, W/kg); a long name among them.</summary>
+        private static readonly (ushort Slot, string Name, double Gap, float Wkg)[] ShotRiders =
+        {
+            (1, "", 0, 0), (2, "Anna", 14, 2.9f), (3, "Ben K.", -6, 2.7f), (4, "Carla", 42, 3.4f),
+            (5, "Eva-Maria Oberhuber-Steinbacher", -110, 2.1f), (6, "Dominik", 380, 3.8f), (7, "Fritz", -900, 1.6f),
+        };
+
+        private void ShotGroupStart()
+        {
+            double now = GroupRideService.NowS;
+            _group.State.Apply(new WelcomeMessage { YourSlot = 1, Mode = LobbyMode.Free, StartDistanceM = _ride.DistanceM }, now);
+            var roster = new RosterMessage();
+            foreach (var r in ShotRiders)
+                roster.Riders.Add(new RosterEntry { Slot = r.Slot, RiderId = "shot-" + r.Slot, DisplayName = r.Slot == 1 ? (AppSettings.Rider?.displayName ?? "Ich") : r.Name, HomeLaneM = (r.Slot % 3) - 1 });
+            _group.State.Apply(roster, now);
+            _group.State.Apply(ShotSnapshot(), now);
+        }
+
+        private SnapshotMessage ShotSnapshot()
+        {
+            var snapshot = new SnapshotMessage();
+            double d = _ride.DistanceM;
+            float speed = (float)_ride.SpeedMps;
+            foreach (var r in ShotRiders)
+            {
+                snapshot.Riders.Add(new SnapshotEntry
+                {
+                    Slot = r.Slot, DistanceM = d + r.Gap, LaneM = (r.Slot % 3) - 1, SpeedMps = speed,
+                    Wkg = r.Slot == 1 ? (float)(_ride.PowerShown / Mathf.Max(1, AppSettings.RiderWeightKg)) : r.Wkg,
+                    CadenceRpm = 88, Flags = RiderFlags.Active | RiderFlags.Connected,
+                });
+            }
+
+            return snapshot;
         }
 #endif
     }

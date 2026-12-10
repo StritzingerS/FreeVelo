@@ -67,7 +67,10 @@ namespace FreeVelo.Net
         /// <summary>A group ride is being ridden right now (the live connection is wanted).</summary>
         public bool IsLive => _wantLive;
 
-        public bool IsConnected => _link != null && _link.IsOpen;
+        public bool IsConnected => _shotOffline || (_link != null && _link.IsOpen);
+
+        /// <summary>Render shots: a made-up group ride, no server (see ShotBegin).</summary>
+        private bool _shotOffline;
 
         public LobbyMode Mode => Lobby?.mode ?? LobbyMode.Free;
 
@@ -214,6 +217,32 @@ namespace FreeVelo.Net
             State.Reset();
         }
 
+#if UNITY_EDITOR || FREEVELO_SHOTS
+        private LobbyDetails _shotSavedLobby;
+
+        /// <summary>
+        /// Render shots: a made-up group ride without the server (nothing is sent, the riders come from the shot); the
+        /// rider's own lobby is put back by <see cref="ShotEnd"/>.
+        /// </summary>
+        internal void ShotBegin(LobbyDetails lobby)
+        {
+            if (!_shotOffline) _shotSavedLobby = Lobby;
+            StopLive();
+            _shotOffline = true;
+            Lobby = lobby;
+        }
+
+        internal void ShotEnd()
+        {
+            if (!_shotOffline) return;
+            _wantLive = false;
+            State.Reset();
+            Lobby = _shotSavedLobby;
+            _shotSavedLobby = null;
+            _shotOffline = false;
+        }
+#endif
+
         public void StopLive()
         {
             _wantLive = false;
@@ -282,14 +311,14 @@ namespace FreeVelo.Net
                 CheckInbox();
             }
 
-            if (Lobby != null && !_wantLive && Time.unscaledTime > _nextLobbyRefreshAt)
+            if (Lobby != null && !_wantLive && !_shotOffline && Time.unscaledTime > _nextLobbyRefreshAt)
             {
                 // Waiting room: keep the member list fresh.
                 _nextLobbyRefreshAt = Time.unscaledTime + 3f;
                 RestoreLobby();
             }
 
-            if (!_wantLive) return;
+            if (!_wantLive || _shotOffline) return;
 
             var link = _link;
             if (link != null && !link.IsOpen)

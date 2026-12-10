@@ -609,7 +609,8 @@
 
 /* Middle: left column, centre (chips, warning), right column. */
 .fv-r-middle { flex-direction: row; flex-grow: 1; flex-shrink: 1; min-height: 0; margin: 18px 0 9px 0; }
-.fv-r-column { width: 240px; flex-shrink: 0; flex-direction: column; }
+/* Wider on wide screens (tablets): the junction hints are not cut there; phones stay at 240. */
+.fv-r-column { width: 26%; min-width: 240px; max-width: 330px; flex-shrink: 0; flex-direction: column; }
 .fv-r-stack { flex-grow: 1; flex-shrink: 1; min-height: 0; overflow: hidden; }
 .fv-r-centre { flex-grow: 1; flex-shrink: 1; min-width: 0; align-items: center; margin: 0 12px; }
 .fv-r-chips { flex-direction: row; justify-content: center; flex-wrap: wrap; }
@@ -664,7 +665,7 @@
 .fv-r-rider-gap { width: 52px; }
 .fv-r-rider-tow { width: 14px; height: 14px; margin-left: 38px; flex-shrink: 0; }
 .fv-r-group-status { height: 26px; padding: 0 12px; margin-bottom: 9px; border-radius: 13px; justify-content: center; }
-.fv-r-emojis { flex-direction: row; margin-bottom: 9px; flex-shrink: 0; }
+.fv-r-emojis { flex-direction: row; margin-top: auto; flex-shrink: 0; }
 .fv-r-emoji { width: 42px; height: 42px; margin-right: 6px; border-radius: 21px; background-color: rgba(12, 16, 21, 0.85); align-items: center; justify-content: center; flex-shrink: 0; }
 .fv-r-emoji:active { background-color: var(--surface-2); }
 .fv-r-emoji > .fv-icon { width: 22px; height: 22px; }
