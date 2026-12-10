@@ -345,6 +345,12 @@ namespace FreeVelo.Ble
             if (Guid.TryParse(characteristic, out var uuid)) Hub.OnData(address, uuid, BleLogEntry.FromHex(hex));
         });
 
+        void IBleCallbacks.OnWriteFailed(string address, string characteristic) => _queue.Enqueue(() =>
+        {
+            AddLog($"⚠ {NameOf(address)}: Write failed: {characteristic}");
+            if (Guid.TryParse(characteristic, out var uuid)) Hub.OnWriteFailed(address, uuid);
+        });
+
         void IBleCallbacks.OnError(string address, string message) => _queue.Enqueue(() =>
             AddLog($"⚠ {(string.IsNullOrEmpty(address) ? string.Empty : NameOf(address) + ": ")}{message}"));
 

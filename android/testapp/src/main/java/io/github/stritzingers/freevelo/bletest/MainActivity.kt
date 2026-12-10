@@ -89,8 +89,7 @@ class MainActivity : Activity(), BleListener {
 
     override fun onDestroy() {
         handler.removeCallbacks(stopScan)
-        ble.stopScan()
-        ble.disconnectAll()
+        ble.release()
         byteLog.close()
         super.onDestroy()
     }

@@ -290,6 +290,69 @@ public class DeviceHubTests
     }
 
     [Fact]
+    public void ErgTargetIsSentAgainRegularly()
+    {
+        // A command lost on the radio must not leave the trainer on an old target for the whole interval.
+        ConnectNeo();
+        _hub.SetErgTarget(138);
+        Advance(1000);
+        int Sent() => _writer.To(TacxFec.TxCharacteristic).Count(c => c.SequenceEqual(TacxFec.SetTargetPower(138)));
+        int first = Sent();
+        Advance((int)DeviceHub.ErgRefreshMs);
+        Assert.Equal(first + 1, Sent());
+    }
+
+    [Fact]
+    public void FailedTrainerWriteIsRepeatedShortlyAfter()
+    {
+        ConnectNeo();
+        _hub.SetErgTarget(138);
+        Advance(500);
+        int Sent() => _writer.To(TacxFec.TxCharacteristic).Count(c => c.SequenceEqual(TacxFec.SetTargetPower(138)));
+        int first = Sent();
+
+        _hub.OnWriteFailed("NEO", TacxFec.TxCharacteristic);
+        Advance(750);
+        Assert.Equal(first, Sent()); // not at once: the stack may still be busy
+        Advance(500);
+        Assert.Equal(first + 1, Sent());
+    }
+
+    [Fact]
+    public void NothingIsSentWhileTheTrainerIsDisconnected()
+    {
+        ConnectNeo();
+        _hub.SetErgTarget(200);
+        Advance(500);
+        _hub.OnDisconnected("NEO");
+        int count = _writer.Writes.Count;
+        _hub.SetErgTarget(250);
+        _hub.OnWriteFailed("NEO", TacxFec.TxCharacteristic);
+        Advance(12000);
+        Assert.Equal(count, _writer.Writes.Count);
+
+        ConnectNeo();
+        Advance(250);
+        Assert.True(_writer.Writes.Count > count + 1); // user configuration and a target at once
+        Advance(1250);
+        Assert.Equal(TacxFec.SetTargetPower(250), _writer.To(TacxFec.TxCharacteristic).Last()); // ramped on
+    }
+
+    [Fact]
+    public void ErgRampStepsAreRateLimited()
+    {
+        ConnectNeo();
+        _hub.SetErgTarget(100);
+        Advance(250);
+        int before = _writer.To(TacxFec.TxCharacteristic).Count;
+        _hub.SetErgTarget(250); // 3 s ramp at 50 W/s
+        Advance(3250);
+        int steps = _writer.To(TacxFec.TxCharacteristic).Count - before;
+        Assert.InRange(steps, 5, 8); // every 500 ms, not every 250 ms tick
+        Assert.Equal(TacxFec.SetTargetPower(250), _writer.To(TacxFec.TxCharacteristic).Last());
+    }
+
+    [Fact]
     public void PowerSourcePreference()
     {
         ConnectFtmsTrainer();

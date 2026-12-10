@@ -6,7 +6,11 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.util.UUID
@@ -30,6 +34,31 @@ class BleManager(
     private val handler = Handler(Looper.getMainLooper())
     private val connections = mutableMapOf<String, GattConnection>()
     private var scanning = false
+
+    /**
+     * Bluetooth switched off and on again (by the user or by the system): connections are dropped at once and
+     * made again as soon as Bluetooth is back, instead of waiting for the next reconnect attempt.
+     */
+    private val adapterState = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    scanning = false
+                    connections.values.forEach { it.onBluetoothOff() }
+                }
+                BluetoothAdapter.STATE_ON -> connections.values.forEach { it.onBluetoothOn() }
+            }
+        }
+    }
+
+    init {
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appContext.registerReceiver(adapterState, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            appContext.registerReceiver(adapterState, filter, null, handler)
+        }
+    }
 
     /** When true (default), scan results that are not fitness devices are dropped. */
     var fitnessDevicesOnly: Boolean = true
@@ -97,6 +126,17 @@ class BleManager(
     fun disconnectAll() {
         connections.values.forEach { it.close() }
         connections.clear()
+    }
+
+    /** Disconnects everything and stops listening for Bluetooth on/off. */
+    fun release() {
+        stopScan()
+        disconnectAll()
+        try {
+            appContext.unregisterReceiver(adapterState)
+        } catch (e: IllegalArgumentException) {
+            // not registered
+        }
     }
 
     fun isConnected(address: String): Boolean = connections.containsKey(address)

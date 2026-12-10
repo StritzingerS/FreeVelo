@@ -172,7 +172,7 @@ namespace FreeVelo.Ble
             [Preserve]
             public void onWriteResult(string address, string characteristic, bool success)
             {
-                if (!success) _cb.OnError(address, "Write failed: " + characteristic);
+                if (!success) _cb.OnWriteFailed(address, characteristic);
             }
 
             [Preserve]

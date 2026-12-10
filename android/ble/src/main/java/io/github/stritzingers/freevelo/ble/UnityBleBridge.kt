@@ -157,8 +157,7 @@ class UnityBleBridge(context: Context, private val unity: UnityBleListener, logD
     }
 
     fun close() = run {
-        manager.stopScan()
-        manager.disconnectAll()
+        manager.release()
         byteLog?.close()
     }
 

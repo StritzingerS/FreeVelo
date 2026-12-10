@@ -127,4 +127,31 @@ public class ZwiftTrainerTests
         Assert.False(_hub.UsesTrainerShifting);
         Assert.Contains(_writer.To(TacxFec.TxCharacteristic), m => m.SequenceEqual(TacxFec.SetTargetPower(200)));
     }
+
+    [Fact]
+    public void ErgAfterVirtualShiftingSetsTheTrainerGearBackToNeutral()
+    {
+        _hub.OnReady("NEO", Neo2);
+        _hub.SetSimulation(2.0);
+        _hub.SetVirtualGear(1.4);
+        Advance(1000);
+        _hub.SetErgTarget(150);
+        Advance(500);
+        Assert.Equal(ZwiftTrainer.Gear(1.0), _writer.To(ZwiftController.SyncRxChar).Last());
+        Assert.Contains(_writer.To(TacxFec.TxCharacteristic), m => m.SequenceEqual(TacxFec.SetTargetPower(150)));
+    }
+
+    [Fact]
+    public void FailedZwiftWriteStartsTheShiftingSessionAgain()
+    {
+        _hub.OnReady("NEO", Neo2);
+        _hub.SetSimulation(2.0);
+        _hub.SetVirtualGear(1.0);
+        Advance(500);
+        int handshakes = _writer.To(ZwiftController.SyncRxChar).Count(m => m.SequenceEqual(ZwiftTrainer.Handshake));
+        _hub.OnWriteFailed("NEO", ZwiftController.SyncRxChar);
+        Advance(1500);
+        Assert.Equal(handshakes + 1, _writer.To(ZwiftController.SyncRxChar).Count(m => m.SequenceEqual(ZwiftTrainer.Handshake)));
+        Assert.Equal(ZwiftTrainer.ConfirmGear, _writer.To(ZwiftController.SyncRxChar).Last());
+    }
 }

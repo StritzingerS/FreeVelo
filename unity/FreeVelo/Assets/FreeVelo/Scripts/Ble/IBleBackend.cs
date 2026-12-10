@@ -16,6 +16,9 @@ namespace FreeVelo.Ble
 
         void OnData(string address, string characteristic, string hex);
 
+        /// <summary>A write could not be delivered.</summary>
+        void OnWriteFailed(string address, string characteristic);
+
         void OnError(string address, string message);
     }
 

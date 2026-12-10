@@ -94,6 +94,22 @@ namespace FreeVelo.Devices.Session
         private const long FecUserConfigMinIntervalMs = 10_000;
         private const long FtmsControlRetryMs = 5000;
 
+        /// <summary>
+        /// The ERG target is sent again this often even when it did not change: a command lost on the radio (a write
+        /// that timed out, a busy Bluetooth stack) would otherwise leave the trainer on an old target for the whole
+        /// interval.
+        /// </summary>
+        public const long ErgRefreshMs = 5000;
+
+        /// <summary>The same for the road in SIM mode.</summary>
+        public const long SimRefreshMs = 10_000;
+
+        /// <summary>Steps of an ERG ramp go out at most this often (the final target right away).</summary>
+        private const long ErgStepIntervalMs = 500;
+
+        /// <summary>After a failed write to the trainer, everything is sent again after this pause.</summary>
+        private const long WriteFailedRetryMs = 1000;
+
         // "Long ago" without overflowing in (now - NeverMs).
         private const long NeverMs = long.MinValue / 4;
 
@@ -161,6 +177,9 @@ namespace FreeVelo.Devices.Session
         private long _ergTooFastUntilMs = NeverMs;
         private bool _fecUserConfigRequested;
         private long _fecUserConfigSentMs = NeverMs;
+        private long _ergSentMs = NeverMs;
+        private bool _trainerReady;
+        private long _writeRetryAtMs = NeverMs;
 
         public DeviceHub(IBleWriter writer, Func<long> clockMs)
         {
@@ -273,7 +292,9 @@ namespace FreeVelo.Devices.Session
             if (address == TrainerAddress)
             {
                 // (Re)connected: the trainer may have lost its target.
+                _trainerReady = true;
                 _resendNeeded = true;
+                _writeRetryAtMs = NeverMs;
                 _ftmsControlGranted = false;
                 _ftmsControlRequested = false;
                 _shiftHandshakeSent = false;
@@ -310,6 +331,7 @@ namespace FreeVelo.Devices.Session
 
             if (address == TrainerAddress)
             {
+                _trainerReady = false;
                 _ftmsControlGranted = false;
                 _ftmsControlRequested = false;
                 _ftmsTrainingStatus = null;
@@ -327,6 +349,7 @@ namespace FreeVelo.Devices.Session
             {
                 TrainerAddress = null;
                 TrainerProtocol = TrainerProtocol.None;
+                _trainerReady = false;
             }
 
             if (PowerMeterAddress == address) PowerMeterAddress = null;
@@ -339,6 +362,24 @@ namespace FreeVelo.Devices.Session
             TrainerAddress = address;
             TrainerProtocol = protocol;
             Log?.Invoke($"{address}: trainer ({protocol})");
+        }
+
+        /// <summary>
+        /// A write could not be delivered (the BLE layer reports it). For the trainer, all commands go out again
+        /// shortly after: without this, a lost ERG target stayed lost until the next interval.
+        /// </summary>
+        public void OnWriteFailed(string address, Guid characteristic)
+        {
+            if (address != TrainerAddress || !_trainerReady) return;
+            if (characteristic == ZwiftController.SyncRxChar)
+            {
+                // Virtual shifting: start its session again (handshake, then road and gear).
+                _shiftHandshakeSent = false;
+                _shiftGradeSent = false;
+                _gearSent = double.NaN;
+            }
+
+            if (_writeRetryAtMs == NeverMs) _writeRetryAtMs = _clockMs() + WriteFailedRetryMs;
         }
 
         // ------------------------------------------------------------------ data
@@ -545,7 +586,14 @@ namespace FreeVelo.Devices.Session
             TickControllers(now);
 
             string? trainer = TrainerAddress;
-            if (trainer == null) return;
+            // Nothing to send while the trainer is not connected: OnReady sends everything again.
+            if (trainer == null || !_trainerReady) return;
+
+            if (_writeRetryAtMs != NeverMs && now >= _writeRetryAtMs)
+            {
+                _writeRetryAtMs = NeverMs;
+                _resendNeeded = true;
+            }
 
             if (TrainerProtocol == TrainerProtocol.Ftms && !_ftmsControlGranted)
             {
@@ -574,6 +622,9 @@ namespace FreeVelo.Devices.Session
 
         private void TickErg(string trainer, long now, double dt)
         {
+            // From the trainer's own virtual shifting to ERG: back to the neutral gear first, so no gear lingers.
+            ResetTrainerGear(trainer);
+
             // Low-cadence protection against the "ERG death spiral".
             double? cadence = Live.CadenceRpm;
             if (LowCadenceProtectionEnabled && !_ergFromGears && cadence.HasValue && cadence.Value > 0 && cadence.Value < LowCadenceRpm)
@@ -609,12 +660,20 @@ namespace FreeVelo.Devices.Session
             }
 
             int rounded = (int)Math.Round(_ergCurrent);
-            if (_resendNeeded || double.IsNaN(_ergSent) || rounded != (int)Math.Round(_ergSent))
+            bool changed = double.IsNaN(_ergSent) || rounded != (int)Math.Round(_ergSent);
+            bool settled = rounded == (int)Math.Round(goal); // a ramp's last step goes out at once
+            if (_resendNeeded
+                || (changed && (settled || now - _ergSentMs >= ErgStepIntervalMs))
+                || now - _ergSentMs >= ErgRefreshMs)
             {
                 byte[] command = TrainerProtocol == TrainerProtocol.Ftms
                     ? FtmsControlPoint.SetTargetPower(rounded)
                     : TacxFec.SetTargetPower(rounded);
-                if (Send(trainer, CommandCharacteristic, command, null)) _ergSent = rounded;
+                if (Send(trainer, CommandCharacteristic, command, null))
+                {
+                    _ergSent = rounded;
+                    _ergSentMs = now;
+                }
             }
         }
 
@@ -696,19 +755,13 @@ namespace FreeVelo.Devices.Session
                 return;
             }
 
-            if (_shiftWasUsed && TrainerSupportsShifting && _shiftHandshakeSent)
-            {
-                // Virtual gears switched off: back to the neutral ratio, so the trainer's own gear doesn't linger.
-                if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(1.0), "Zwift gear neutral"))
-                {
-                    _shiftWasUsed = false;
-                    _gearSent = double.NaN;
-                }
-            }
+            // Virtual gears switched off: back to the neutral ratio, so the trainer's own gear doesn't linger.
+            ResetTrainerGear(trainer);
 
             double grade = Math.Round(_simScale ? _simGrade * Math.Max(0, Math.Min(1, TrainerDifficulty)) : _simGrade, 1);
             bool changed = double.IsNaN(_simSentGrade) || Math.Abs(grade - _simSentGrade) >= 0.1;
-            if (!_resendNeeded && (!changed || now - _simSentMs < SimMinIntervalMs)) return;
+            bool refresh = now - _simSentMs >= SimRefreshMs;
+            if (!_resendNeeded && !refresh && (!changed || now - _simSentMs < SimMinIntervalMs)) return;
 
             byte[] command = TrainerProtocol == TrainerProtocol.Ftms
                 ? FtmsControlPoint.SetIndoorBikeSimulation(grade, 0, _simCrr, _simCw)
@@ -744,7 +797,7 @@ namespace FreeVelo.Devices.Session
 
             double grade = Math.Round(_simScale ? _simGrade * Math.Max(0, Math.Min(1, TrainerDifficulty)) : _simGrade, 1);
             bool changed = double.IsNaN(_simSentGrade) || Math.Abs(grade - _simSentGrade) >= 0.1;
-            if (_resendNeeded || (changed && now - _simSentMs >= SimMinIntervalMs))
+            if (_resendNeeded || (changed && now - _simSentMs >= SimMinIntervalMs) || now - _simSentMs >= SimRefreshMs)
             {
                 if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Simulation(grade, _simCrr, _simCw), null))
                 {
@@ -764,6 +817,17 @@ namespace FreeVelo.Devices.Session
                 {
                     _gearSent = factor;
                 }
+            }
+        }
+
+        /// <summary>After the trainer's own virtual shifting was used: its gear back to neutral (once).</summary>
+        private void ResetTrainerGear(string trainer)
+        {
+            if (!_shiftWasUsed || !TrainerSupportsShifting || !_shiftHandshakeSent) return;
+            if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(1.0), "Zwift gear neutral"))
+            {
+                _shiftWasUsed = false;
+                _gearSent = double.NaN;
             }
         }
 

@@ -45,10 +45,30 @@ internal class GattConnection(
     private var reconnectAttempts = 0
     private var services: Set<UUID> = emptySet()
 
+    /** Failed attempts to start [current] (the stack was still busy). */
+    private var startFailures = 0
+
+    /** Operations that timed out one after the other: the link or the stack is stuck. */
+    private var timeoutsInARow = 0
+
     private val opTimeout = Runnable {
-        listener.onError(address, "GATT operation timed out: ${current?.javaClass?.simpleName}")
+        val op = current ?: return@Runnable
+        listener.onError(address, "GATT operation timed out: ${op.javaClass.simpleName} on ${describe(op)}")
+        if (op is Op.Write) listener.onWriteResult(address, op.characteristic.uuid, false)
+        timeoutsInARow++
+        if (timeoutsInARow >= MAX_TIMEOUTS_IN_A_ROW) {
+            forceReconnect("Bluetooth link not responding")
+            return@Runnable
+        }
         current = null
         next()
+    }
+
+    /** Tries to start [current] again (Android refuses a new operation while the previous one is still running). */
+    private val retryStart = Runnable {
+        val g = gatt
+        val op = current
+        if (g != null && op != null) start(g, op)
     }
 
     private val reconnect = Runnable { if (!closed) connect() }
@@ -63,13 +83,36 @@ internal class GattConnection(
 
     fun connect() {
         closed = false
+        handler.removeCallbacks(reconnect)
+        gatt?.close() // never two connections to the same device
+        gatt = null
         listener.onConnectionStateChanged(address, ConnectionState.CONNECTING)
-        gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        val g = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        gatt = g
+        if (g == null) {
+            // E.g. Bluetooth just switched off: no callback will ever come, so try again later ourselves.
+            listener.onError(address, "Could not connect, trying again")
+            scheduleReconnect()
+        }
+    }
+
+    /** Bluetooth was switched on again: connect right away instead of waiting for the next attempt. */
+    fun onBluetoothOn() {
+        if (closed || gatt != null) return
+        reconnectAttempts = 0
+        connect()
+    }
+
+    /** Bluetooth is switching off: every link is gone, whether or not Android still reports it. */
+    fun onBluetoothOff() {
+        val g = gatt ?: return
+        handleDisconnect(g, BluetoothGatt.GATT_SUCCESS)
     }
 
     fun close() {
         closed = true
         handler.removeCallbacks(opTimeout)
+        handler.removeCallbacks(retryStart)
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(discover)
         queue.clear()
@@ -104,6 +147,7 @@ internal class GattConnection(
 
     private fun next() {
         handler.removeCallbacks(opTimeout)
+        handler.removeCallbacks(retryStart)
         val g = gatt
         val op = queue.removeFirstOrNull()
         if (g == null || op == null) {
@@ -111,11 +155,15 @@ internal class GattConnection(
             return
         }
         current = op
+        startFailures = 0
+        start(g, op)
+    }
 
+    private fun start(g: BluetoothGatt, op: Op) {
         val started = when (op) {
             is Op.Subscribe -> subscribe(g, op)
             is Op.Write -> {
-                byteLog?.append(address, op.characteristic.uuid, ByteLog.Direction.WRITE, op.data)
+                if (startFailures == 0) byteLog?.append(address, op.characteristic.uuid, ByteLog.Direction.WRITE, op.data)
                 writeCharacteristic(g, op.characteristic, op.data)
             }
             is Op.Read -> g.readCharacteristic(op.characteristic)
@@ -128,20 +176,51 @@ internal class GattConnection(
             }
         }
 
-        if (!started) {
-            listener.onError(address, "Could not start ${op.javaClass.simpleName} on ${describe(op)}")
-            if (op is Op.Write) listener.onWriteResult(address, op.characteristic.uuid, false)
-            current = null
-            handler.post { if (current == null) next() }
+        if (started) {
+            handler.postDelayed(opTimeout, OP_TIMEOUT_MS)
             return
         }
-        handler.postDelayed(opTimeout, OP_TIMEOUT_MS)
+
+        // Usually the stack is still busy with an earlier operation (e.g. one that timed out here but is still
+        // running in Android): wait a little and try the same operation again instead of dropping the whole queue.
+        startFailures++
+        if (startFailures < MAX_START_ATTEMPTS) {
+            handler.postDelayed(retryStart, START_RETRY_DELAY_MS)
+            return
+        }
+
+        listener.onError(address, "Could not start ${op.javaClass.simpleName} on ${describe(op)}")
+        if (op is Op.Write) listener.onWriteResult(address, op.characteristic.uuid, false)
+        if (timeoutsInARow > 0) {
+            // A timeout and then a stack that stays busy: only a new connection helps.
+            forceReconnect("Bluetooth link stuck")
+            return
+        }
+        current = null
+        handler.post { if (current == null) next() }
     }
 
     private fun opDone() {
         handler.removeCallbacks(opTimeout)
+        handler.removeCallbacks(retryStart)
+        timeoutsInARow = 0
         current = null
         next()
+    }
+
+    /** True if a completion callback belongs to the running operation (not to one that already timed out). */
+    private fun isCurrent(characteristic: UUID, write: Boolean): Boolean = when (val op = current) {
+        is Op.Write -> write && op.characteristic.uuid == characteristic
+        is Op.Read -> !write && op.characteristic.uuid == characteristic
+        else -> false
+    }
+
+    /** Drops the link and connects again (it reports RECONNECTING like a lost connection). */
+    private fun forceReconnect(reason: String) {
+        val g = gatt ?: return
+        listener.onError(address, "$reason, reconnecting")
+        g.disconnect()
+        handleDisconnect(g, BluetoothGatt.GATT_SUCCESS)
     }
 
     private fun describe(op: Op): String = when (op) {
@@ -233,9 +312,11 @@ internal class GattConnection(
 
     private fun handleDisconnect(g: BluetoothGatt, status: Int) {
         handler.removeCallbacks(opTimeout)
+        handler.removeCallbacks(retryStart)
         handler.removeCallbacks(discover)
         queue.clear()
         current = null
+        timeoutsInARow = 0
         g.close()
         if (gatt === g) gatt = null
         if (closed) return
@@ -244,6 +325,11 @@ internal class GattConnection(
         if (status != BluetoothGatt.GATT_SUCCESS) {
             listener.onError(address, "Connection lost (status $status), reconnecting")
         }
+        scheduleReconnect()
+    }
+
+    private fun scheduleReconnect() {
+        handler.removeCallbacks(reconnect)
         val delay = minOf(MAX_RECONNECT_DELAY_MS, RECONNECT_BASE_DELAY_MS shl minOf(reconnectAttempts, 4))
         reconnectAttempts++
         handler.postDelayed(reconnect, delay)
@@ -257,8 +343,8 @@ internal class GattConnection(
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             handler.post {
-                if (closed) {
-                    g.close()
+                if (closed || g !== gatt) {
+                    g.close() // a connection given up on (closed, or replaced by a reconnect)
                     return@post
                 }
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
@@ -274,7 +360,7 @@ internal class GattConnection(
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             handler.post {
-                if (closed) return@post
+                if (closed || g !== gatt) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     setUp(g)
                 } else {
@@ -286,6 +372,7 @@ internal class GattConnection(
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             handler.post {
+                if (g !== gatt || current !is Op.Subscribe) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     listener.onError(
                         address,
@@ -299,6 +386,8 @@ internal class GattConnection(
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             val uuid = characteristic.uuid
             handler.post {
+                // A late answer to a write that already timed out (and was reported) must not end the next one.
+                if (g !== gatt || !isCurrent(uuid, write = true)) return@post
                 listener.onWriteResult(address, uuid, status == BluetoothGatt.GATT_SUCCESS)
                 opDone()
             }
@@ -314,6 +403,7 @@ internal class GattConnection(
             val uuid = characteristic.uuid
             val copy = value.copyOf()
             handler.post {
+                if (g !== gatt || !isCurrent(uuid, write = false)) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS) handleData(uuid, copy, ByteLog.Direction.READ)
                 opDone()
             }
@@ -327,6 +417,7 @@ internal class GattConnection(
             @Suppress("DEPRECATION")
             val copy = characteristic.value?.copyOf() ?: ByteArray(0)
             handler.post {
+                if (g !== gatt || !isCurrent(uuid, write = false)) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS) handleData(uuid, copy, ByteLog.Direction.READ)
                 opDone()
             }
@@ -356,6 +447,9 @@ internal class GattConnection(
 
     private companion object {
         const val OP_TIMEOUT_MS = 5_000L
+        const val START_RETRY_DELAY_MS = 100L
+        const val MAX_START_ATTEMPTS = 20
+        const val MAX_TIMEOUTS_IN_A_ROW = 2
         const val DISCOVERY_DELAY_MS = 300L
         const val RECONNECT_BASE_DELAY_MS = 2_000L
         const val MAX_RECONNECT_DELAY_MS = 30_000L
