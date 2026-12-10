@@ -278,6 +278,7 @@ namespace FreeVelo.Ride
 
             // Failing is the goal of a ramp test: no ERG reduction at low cadence.
             _ble.Hub.LowCadenceProtectionEnabled = _ftpTest != FtpTestKind.Ramp;
+            _lastStepUtc = DateTime.UtcNow;
             State = RideState.Riding;
             if (IsGroupRide) Group.StartLive();
             RideKeepAlive.Start(_recording.Name, L.Get("ride_running"));
@@ -474,8 +475,31 @@ namespace FreeVelo.Ride
         {
             lock (BleService.Sync)
             {
-                Step(Mathf.Min(Time.deltaTime, 0.25f), background: false);
+                Advance(Time.deltaTime, background: false);
             }
+        }
+
+        /// <summary>A step longer than this (a stall, a switch to or from the background) is caught up second by second.</summary>
+        private const double CatchUpAfterS = 1.5;
+
+        /// <summary>
+        /// One step from a frame or a background tick, by the wall clock: the time since the last step counts, not
+        /// only the frame's (capped) delta. Unity's first frames after the app comes back, and its last ones before
+        /// it goes, can stall for seconds (the screen surface is made again); those seconds used to be lost.
+        /// </summary>
+        private void Advance(float dt, bool background)
+        {
+            if (State == RideState.Riding)
+            {
+                double gap = (DateTime.UtcNow - _lastStepUtc).TotalSeconds;
+                if (gap > CatchUpAfterS)
+                {
+                    CatchUp(_lastStepUtc, Math.Min(gap, 6 * 3600));
+                    dt = (float)(gap - Math.Floor(gap)); // the rest of the gap (whole seconds were caught up)
+                }
+            }
+
+            Step(Mathf.Min(dt, background ? 1f : 0.25f), background);
         }
 
         /// <summary>
@@ -696,13 +720,17 @@ namespace FreeVelo.Ride
         {
             lock (BleService.Sync)
             {
+                if (!_backgroundTicks) return; // a tick that was already queued when the app came back
+                _backgroundTickCount++;
                 _ble.BackgroundTick();
-                Step(Mathf.Min(dt, 1f), background: true);
+                Advance(dt, background: true);
             }
         }
 
         private float _notificationTimer;
         private DateTime? _backgroundSinceUtc;
+        private volatile bool _backgroundTicks;
+        private int _backgroundTickCount;
 
         /// <summary>
         /// Unity stops updating while the app is in the background (screen off, other app). The foreground service
@@ -716,9 +744,10 @@ namespace FreeVelo.Ride
                 if (State == RideState.Riding)
                 {
                     _backgroundSinceUtc = DateTime.UtcNow;
-                    _lastStepUtc = DateTime.UtcNow;
+                    // (_lastStepUtc stays: the first tick catches up a stall of Unity's last frames.)
 
                     // The plugin keeps calling the ride logic (same code as every frame) four times a second.
+                    _backgroundTicks = true;
                     _ble.StartBackgroundTicks(BackgroundTick, 250);
 
                     // Fallback, used by the plugin only if those ticks stop: the coming ERG targets on time.
@@ -731,20 +760,21 @@ namespace FreeVelo.Ride
                 return;
             }
 
+            _backgroundTicks = false;
             _ble.StopBackgroundTicks();
             _ble.CancelBackgroundWrites();
             RideKeepAlive.ClearAlert();
 
-            // Catch up only what the background ticks did not cover (normally nothing).
+            // What the background ticks did not cover is caught up by the next step (Advance), including a stall
+            // before Unity's first frame.
             if (_backgroundSinceUtc.HasValue && State == RideState.Riding)
             {
-                lock (BleService.Sync)
-                {
-                    double gap = (DateTime.UtcNow - _lastStepUtc).TotalSeconds;
-                    if (gap > 1.5) CatchUp(_lastStepUtc, Math.Min(gap, 6 * 3600));
-                }
+                double away = (DateTime.UtcNow - _backgroundSinceUtc.Value).TotalSeconds;
+                double uncovered = (DateTime.UtcNow - _lastStepUtc).TotalSeconds;
+                _ble.AddLog($"Background: back after {away:0} s, {_backgroundTickCount} ticks, last step {uncovered:0.0} s ago");
             }
 
+            _backgroundTickCount = 0;
             _backgroundSinceUtc = null;
             _ble.Hub.ResendOnNextTick(); // the trainer may hold a scheduled target: send ours again
         }
@@ -788,6 +818,7 @@ namespace FreeVelo.Ride
                 _recording.Add(new RideSample(time, (int)Math.Round(power), heartRate, cadence, _physics.SpeedMps, RideDistanceM, position.Y, WorkoutState?.TargetW, position.X, position.Z));
             }
 
+            _lastStepUtc = fromUtc.AddSeconds((int)seconds);
             Debug.Log($"FreeVelo: caught up {seconds:0} s after the app was in the background");
         }
 

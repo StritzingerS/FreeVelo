@@ -644,6 +644,10 @@ Still only measurable on the phone: frame rate, heat and battery.
   sizes; group ride with made-up riders; see UI_LAYOUT.md), five layout bugs fixed. Still to do: compare a phone
   ride's perf lines with one before the change (the total CPU time; the `hud` time now covers only the HUD's own
   updates, UI Toolkit's layout and drawing run in the panel's update).
+  10 Dec 2026, first phone rides with it: 59-60 fps, GPU 14.3-14.8 ms, `hud` 0.1 ms. The old "CPU" figure was
+  the whole frame including the wait for the display (16.7 ms at a locked 60 fps), so it could not show the
+  change; the perf line now adds `[main … render …]`, the work of each thread. The comparison needs a ride with
+  that line.
 - Still open (9 Dec 2026): the editor's drag & drop and the scrolling pages tried by touch on a phone, the
   new ride screen on a phone and in a real group ride (see above), the owner's camera-feel verdict
   from a real ride, the far buildings tested on the phones; set aside: `PlotPlanner` (section 4), GPU Resident
@@ -679,6 +683,11 @@ Still only measurable on the phone: frame rate, heat and battery.
 - **Recording in the background works:** during the test the rider watched a video in another app for about
   8 minutes and had the phone locked for 2 minutes. The FIT file lost only about 15 s in total (10 gaps of 2–4 s at
   the moments of switching; the log shows "Background: N trainer commands scheduled" there). Left as it is.
+  10 Dec 2026: those gaps came from Unity's frames stalling while the screen is made again (on leaving and on
+  coming back): the ride stepped by the frame's delta, capped at 0.25 s, so a stall of 2-3 s was lost. The ride
+  now steps by the wall clock and catches up longer gaps second by second; on return the log says
+  "Background: back after N s, M ticks, last step X s ago" (M near 4 per second means the ticks ran). The perf
+  line no longer counts the time away as one frame (its "max" was the time in the background).
 - **Valley round:** now completely flat (all valley villages at 627 m, no waves, bridges without ramps). The road
   network changed, so the terrain is regenerated once and the server must run the same version (it builds the
   routes itself).

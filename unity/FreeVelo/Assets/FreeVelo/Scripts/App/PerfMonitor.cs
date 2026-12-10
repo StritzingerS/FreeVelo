@@ -18,7 +18,8 @@ namespace FreeVelo.App
 
         private readonly List<float> _frames = new List<float>(4096);
         private readonly FrameTiming[] _timing = new FrameTiming[1];
-        private double _cpu, _gpu;
+        private double _cpu, _gpu, _main, _render;
+        private bool _skipNextFrame;
         private int _timed;
         private float _since;
         private long _instances, _draws;
@@ -43,9 +44,21 @@ namespace FreeVelo.App
             _triangles.Dispose();
         }
 
+        /// <summary>The first frame after the background "lasts" as long as the app was away: not a frame time.</summary>
+        private void OnApplicationPause(bool paused)
+        {
+            if (!paused) _skipNextFrame = true;
+        }
+
         private void Update()
         {
             if (_log == null || _active == null || !_active()) return;
+            if (_skipNextFrame)
+            {
+                _skipNextFrame = false;
+                return;
+            }
+
             _frames.Add(Time.unscaledDeltaTime * 1000f);
             _instances += WorldBuilder.InstancesDrawn;
             _draws += WorldBuilder.InstanceDrawCalls;
@@ -55,6 +68,10 @@ namespace FreeVelo.App
             {
                 _cpu += _timing[0].cpuFrameTime;
                 _gpu += _timing[0].gpuFrameTime;
+                // The work of each thread, without waiting for the display (cpuFrameTime includes that wait, so at
+                // a locked 60 fps it always reads 16.7 ms and says nothing about the load).
+                _main += _timing[0].cpuMainThreadFrameTime;
+                _render += _timing[0].cpuRenderThreadFrameTime;
                 _timed++;
             }
 
@@ -70,7 +87,7 @@ namespace FreeVelo.App
         public void Restart()
         {
             _frames.Clear();
-            _cpu = _gpu = 0;
+            _cpu = _gpu = _main = _render = 0;
             _timed = 0;
             _since = 0;
             _instances = _draws = 0;
@@ -88,7 +105,8 @@ namespace FreeVelo.App
             float P(double q) => _frames[Math.Min(n - 1, (int)(q * n))];
             float battery = SystemInfo.batteryLevel;
             if (_batteryStart < 0 && battery >= 0) _batteryStart = battery;
-            string cpuGpu = _timed > 0 ? $" · CPU {_cpu / _timed:0.0} GPU {(_gpu > 0 ? (_gpu / _timed).ToString("0.0") : "n/a")} ms" : "";
+            string threads = _main > 0 ? $" [main {_main / _timed:0.0} render {_render / _timed:0.0}]" : "";
+            string cpuGpu = _timed > 0 ? $" · CPU {_cpu / _timed:0.0}{threads} GPU {(_gpu > 0 ? (_gpu / _timed).ToString("0.0") : "n/a")} ms" : "";
             string render = _drawCalls.Valid && _drawCalls.LastValue > 0 ? $" · draw calls {_drawCalls.LastValue} · triangles {_triangles.LastValue / 1000}k" : "";
             string battery100 = battery >= 0 ? $" · battery {battery * 100:0}% ({(_batteryStart - battery) * 100:+0;-0;0} since start)" : "";
             string parts = PerfTimes.TakeReport(n);
@@ -101,7 +119,7 @@ namespace FreeVelo.App
             if (label.StartsWith("Bench")) Debug.Log(line); // the editor's benchmark results in the console too
 #endif
             _frames.Clear();
-            _cpu = _gpu = 0;
+            _cpu = _gpu = _main = _render = 0;
             _timed = 0;
             _since = 0;
             _instances = _draws = 0;
