@@ -56,9 +56,13 @@ namespace FreeVelo.Ble
 
         /// <summary>
         /// Remembered devices that are not connected are searched for again and again: a short scan every
-        /// <see cref="AutoScanEvery"/> seconds (a trainer or strap switched on after the app still connects by itself).
+        /// <see cref="AutoScanFirstEvery"/> seconds (a trainer or strap switched on after the app still connects by
+        /// itself), less often the longer nothing turns up (up to <see cref="AutoScanMaxEvery"/>): a remembered
+        /// device that stays switched off must not keep the radio scanning through a whole ride.
         /// </summary>
-        private const float AutoScanEvery = 10f, AutoScanSeconds = 4f;
+        private const float AutoScanFirstEvery = 10f, AutoScanMaxEvery = 60f, AutoScanSeconds = 4f;
+
+        private float _autoScanEvery = AutoScanFirstEvery;
 
         private float _autoScanTimer;
         private string _lastLogMessage;
@@ -144,7 +148,7 @@ namespace FreeVelo.Ble
             }
 
             // Reconnect remembered devices: right away, then every few seconds while one of them is missing.
-            if (AnyRememberedMissing()) AutoScan();
+            if (AnyRememberedMissing()) AutoScan(fast: true);
         }
 
         /// <summary>Applies settings that the hub uses (weight, difficulty, power source).</summary>
@@ -213,10 +217,15 @@ namespace FreeVelo.Ble
             bool missing = AnyRememberedMissing();
             if (_autoScanning && !missing) StopScan();
             _autoScanTimer += Time.unscaledDeltaTime;
-            if (_autoScanTimer >= AutoScanEvery)
+            if (!missing) _autoScanEvery = AutoScanFirstEvery;
+            if (_autoScanTimer >= _autoScanEvery)
             {
                 _autoScanTimer = 0;
-                if (missing && !IsScanning) AutoScan();
+                if (missing && !IsScanning)
+                {
+                    AutoScan();
+                    _autoScanEvery = Mathf.Min(AutoScanMaxEvery, _autoScanEvery * 1.5f);
+                }
             }
 
             _tickTimer += Time.unscaledDeltaTime;
@@ -242,6 +251,7 @@ namespace FreeVelo.Ble
 
         public void StartScan(float seconds = 20f)
         {
+            if (_autoScanning) _backend?.StopScan(); // the gentle automatic search → a full one
             _autoScanning = false;
             _scanUntil = Time.time + seconds;
             _backend?.StartScan();
@@ -254,11 +264,12 @@ namespace FreeVelo.Ble
             _backend?.StopScan();
         }
 
-        private void AutoScan()
+        /// <summary><paramref name="fast"/>: full scan (at app start, when the rider is waiting to connect).</summary>
+        private void AutoScan(bool fast = false)
         {
             _scanUntil = Time.time + AutoScanSeconds;
             _autoScanning = true;
-            _backend?.StartScan();
+            _backend?.StartScan(lowLatency: fast);
         }
 
         /// <summary>A remembered device is not connected (nor connecting).</summary>

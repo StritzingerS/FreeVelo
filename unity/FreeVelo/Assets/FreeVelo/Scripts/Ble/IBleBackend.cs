@@ -32,7 +32,8 @@ namespace FreeVelo.Ble
 
         void Initialize(IBleCallbacks callbacks);
 
-        void StartScan();
+        /// <summary><paramref name="lowLatency"/> false: a gentler scan (automatic searches during a ride).</summary>
+        void StartScan(bool lowLatency = true);
 
         void StopScan();
 

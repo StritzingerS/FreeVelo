@@ -41,7 +41,7 @@ namespace FreeVelo.Ble
             RequestPermissions();
         }
 
-        public void StartScan()
+        public void StartScan(bool lowLatency = true)
         {
             if (!HasPermissions())
             {
@@ -50,7 +50,7 @@ namespace FreeVelo.Ble
                 return;
             }
 
-            _bridge.Call("startScan");
+            _bridge.Call(lowLatency ? "startScan" : "startBackgroundScan");
         }
 
         public void StopScan() => _bridge?.Call("stopScan");

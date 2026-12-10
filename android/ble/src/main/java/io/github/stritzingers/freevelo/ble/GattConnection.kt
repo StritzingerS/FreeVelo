@@ -87,7 +87,12 @@ internal class GattConnection(
         gatt?.close() // never two connections to the same device
         gatt = null
         listener.onConnectionStateChanged(address, ConnectionState.CONNECTING)
-        val g = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        // First try a direct connection (fast). If that did not work, let Android wait for the device instead:
+        // a direct attempt gives up after 30 s (status 147) and keeps the radio busy all that time, which a device
+        // that is asleep or out of range (a heart rate strap without skin contact) turned into an endless loop
+        // that also took radio time from the trainer.
+        val autoConnect = reconnectAttempts >= DIRECT_ATTEMPTS
+        val g = device.connectGatt(context, autoConnect, callback, BluetoothDevice.TRANSPORT_LE)
         gatt = g
         if (g == null) {
             // E.g. Bluetooth just switched off: no callback will ever come, so try again later ourselves.
@@ -450,6 +455,7 @@ internal class GattConnection(
         const val START_RETRY_DELAY_MS = 100L
         const val MAX_START_ATTEMPTS = 20
         const val MAX_TIMEOUTS_IN_A_ROW = 2
+        const val DIRECT_ATTEMPTS = 2
         const val DISCOVERY_DELAY_MS = 300L
         const val RECONNECT_BASE_DELAY_MS = 2_000L
         const val MAX_RECONNECT_DELAY_MS = 30_000L

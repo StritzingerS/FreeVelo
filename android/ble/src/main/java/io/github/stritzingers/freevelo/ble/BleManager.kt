@@ -85,7 +85,12 @@ class BleManager(
 
     val isScanning: Boolean get() = scanning
 
-    fun startScan() {
+    /**
+     * [lowLatency]: scan all the time (fast, for the devices page). Otherwise a balanced duty cycle, used for the
+     * automatic searches during a ride: a phone scanning flat out has little radio time left for the links it
+     * already has, and the trainer's or heart rate strap's connection suffers.
+     */
+    fun startScan(lowLatency: Boolean = true) {
         if (scanning) return
         val scanner = adapter?.bluetoothLeScanner
         if (scanner == null || !isBluetoothEnabled) {
@@ -93,7 +98,7 @@ class BleManager(
             return
         }
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(if (lowLatency) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
             .build()
         // No filter: some trainers do not advertise all their services.
         scanner.startScan(null, settings, scanCallback)

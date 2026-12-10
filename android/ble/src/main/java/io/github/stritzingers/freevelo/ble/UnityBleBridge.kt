@@ -76,6 +76,9 @@ class UnityBleBridge(context: Context, private val unity: UnityBleListener, logD
 
     fun startScan() = run { manager.startScan() }
 
+    /** Automatic search for remembered devices: balanced scan, leaves radio time to the connected devices. */
+    fun startBackgroundScan() = run { manager.startScan(lowLatency = false) }
+
     fun stopScan() = run { manager.stopScan() }
 
     fun connect(address: String) = run { manager.connect(address) }

@@ -36,7 +36,7 @@ namespace FreeVelo.Ble
 
         public void Initialize(IBleCallbacks callbacks) => _cb = callbacks;
 
-        public void StartScan()
+        public void StartScan(bool lowLatency = true)
         {
             _cb.OnScanResult(TrainerAddress, "FreeVelo Sim Trainer", -45, TrainerServices);
             _cb.OnScanResult(HeartRateAddress, "FreeVelo Sim HRM", -60, HrmServices);
