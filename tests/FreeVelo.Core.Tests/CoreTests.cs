@@ -161,6 +161,8 @@ public class WorkoutModelTests
     [InlineData("sweetspot-3x8")]
     [InlineData("threshold-3x8")]
     [InlineData("30-15s")]
+    [InlineData("30-15s-short")]
+    [InlineData("recovery-40")] // 30 min since Dec 2026, id kept for saved plans and history
     public void ShortWorkoutsFitIn45Minutes(string id)
     {
         var w = BuiltInWorkouts.Find(id)!;
@@ -169,6 +171,13 @@ public class WorkoutModelTests
         int minutes = (w.TotalDurationS + 30) / 60;
         Assert.StartsWith($"{minutes} min", w.Description.Get("en"), StringComparison.OrdinalIgnoreCase);
         Assert.StartsWith($"{minutes} min", w.Description.Get("de"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ThirtyMinuteSessionsAreExactlyHalfAnHour()
+    {
+        Assert.Equal(30 * 60, BuiltInWorkouts.Find("recovery-40")!.TotalDurationS);
+        Assert.Equal(30 * 60, BuiltInWorkouts.Find("30-15s-short")!.TotalDurationS);
     }
 }
 

@@ -22,6 +22,7 @@ namespace FreeVelo.Core.Workouts
             Vo2Max4x4(),
             Vo2Max5x5(),
             ThirtyFifteens(),
+            ThirtyFifteensShort(),
             FortyTwenties(),
             Sprints(),
             SweetSpot2x20(),
@@ -74,11 +75,15 @@ namespace FreeVelo.Core.Workouts
 
         // ------------------------------------------------------------------ workouts
 
+        /// <summary>
+        /// 30 minutes since Dec 2026 (was 40). The id stays "recovery-40": saved plans, ride history and edited copies
+        /// refer to it.
+        /// </summary>
         public static Workout Recovery() => Create(
-            "recovery-40", "Recovery 40", "Regeneration 40", WorkoutCategory.Recovery,
-            "40 minutes very easy spinning to recover.", "40 Minuten sehr locker kurbeln zur Erholung.",
+            "recovery-40", "Recovery 30", "Regeneration 30", WorkoutCategory.Recovery,
+            "30 minutes very easy spinning to recover – longer adds little.", "30 Minuten sehr locker kurbeln zur Erholung – länger bringt kaum mehr.",
             Ramp(300, 40, 50),
-            Steady(30 * 60, 50, "Easy spin, high cadence", "Locker, hohe Trittfrequenz", new CadenceRange(85, 100)),
+            Steady(20 * 60, 50, "Easy spin, high cadence", "Locker, hohe Trittfrequenz", new CadenceRange(85, 100)),
             Ramp(300, 50, 40));
 
         public static Workout Endurance(int minutes) => Create(
@@ -169,6 +174,23 @@ namespace FreeVelo.Core.Workouts
                     Repeat(10, Steady(30, 120, "30 on", "30 an", new CadenceRange(95, 110)), Steady(15, 50, "15 off", "15 aus")),
                     Steady(3 * 60, 50, "Recover", "Erholen")),
                 CoolDown(5),
+            }));
+
+        /// <summary>
+        /// The 30-minute VO2max session: short reps are easier to pace for recreational riders than 3–5 min at
+        /// 110–120 %, and the 15 s breaks keep oxygen uptake high, so two sets already give ≈ 10 min near VO2max.
+        /// </summary>
+        public static Workout ThirtyFifteensShort() => Create(
+            "30-15s-short", "30/15s Short", "30/15s kurz", WorkoutCategory.Vo2Max,
+            "30 min: 2 sets of 11 × (30 s at 120 % / 15 s at 50 % FTP), 3 min between sets – the most VO2max stimulus in half an hour.",
+            "30 min: 2 Sätze à 11 × (30 s bei 120 % / 15 s bei 50 % FTP), 3 min zwischen den Sätzen – der meiste VO2max-Reiz in einer halben Stunde.",
+            Concat(WarmUp(7), new WorkoutBlock[]
+            {
+                Repeat(
+                    2,
+                    Repeat(11, Steady(30, 120, "30 on", "30 an", new CadenceRange(95, 110)), Steady(15, 50, "15 off", "15 aus")),
+                    Steady(3 * 60, 50, "Recover", "Erholen")),
+                CoolDown(4),
             }));
 
         public static Workout SweetSpot3x15() => Create(

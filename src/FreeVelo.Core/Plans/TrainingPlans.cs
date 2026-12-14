@@ -168,6 +168,9 @@ namespace FreeVelo.Core.Plans
         public const string Recovery = "recovery-40";
         public const string Endurance = "endurance-60";
         public const string LongEndurance = "endurance-90";
+
+        /// <summary>Endurance rides of the taper week: less volume, same frequency (Bosquet et al. 2007: −41 to −60 %).</summary>
+        public const string ShortEndurance = "endurance-45";
         public const string RampTest = "ftp-ramp";
         public const string Openers = "openers-45";
         public const int MinSessions = 3;
@@ -188,7 +191,9 @@ namespace FreeVelo.Core.Plans
                     "Grundlage entsteht über Umfang: viele ruhige Ausdauerfahrten rund um zwei Tempo- oder Sweet-Spot-Einheiten.")),
             new PlanTemplate("ftp-build", new LocalizedText("FTP Build", "FTP-Aufbau"),
                 new LocalizedText("Raise your FTP: sweet spot, threshold, crisscross and over-unders, FTP test at the end.", "FTP steigern: Sweet Spot, Schwelle, Crisscross und Over-Unders, FTP-Test am Ende."),
-                8, 4, 12, new[] { "sweetspot-3x15", "threshold-2x20", "sweetspot-crisscross", "over-unders-3x10", "sweetspot-2x20" }, true,
+                // Two key sessions a week, so six workouts make a 3-week cycle that builds up: 3 × 8 min threshold in
+                // the first week, crisscross and over-unders in the second, the full 2 × 20 in the third.
+                8, 4, 12, new[] { "sweetspot-3x15", "threshold-3x8", "sweetspot-crisscross", "over-unders-3x10", "sweetspot-2x20", "threshold-2x20" }, true,
                 // "At least two workouts a week" of sweet spot and threshold to raise FTP (Allen & Coggan, 3rd ed., ch. 10),
                 // with endurance rides in between for recovery and volume.
                 4, 4, 5, new LocalizedText(
@@ -196,7 +201,8 @@ namespace FreeVelo.Core.Plans
                     "Zwei Sweet-Spot- oder Schwelleneinheiten pro Woche (Allen & Coggan: mindestens zwei), dazwischen Ausdauerfahrten.")),
             new PlanTemplate("vo2max", new LocalizedText("VO2max Block", "VO2max-Block"),
                 new LocalizedText("Short, hard intervals for top-end power, FTP test at the end.", "Kurze, harte Intervalle für die Spitzenleistung, FTP-Test am Ende."),
-                6, 4, 8, new[] { "vo2max-4x4", "vo2max-5x5", "40-20s", "micro-bursts" }, true,
+                // Long (4×4, 5×5) and short intervals (30/15, Rønnestad et al.; 40/20) in turn.
+                6, 4, 8, new[] { "vo2max-4x4", "30-15s", "vo2max-5x5", "40-20s", "micro-bursts" }, true,
                 // Very hard sessions need long recovery: two interval sessions a week (72–96 h apart) improved time-trial
                 // performance where four did not (Sports Performance Bulletin summary of a 12-week study); elite endurance
                 // athletes do 2–3 high-intensity sessions a week (Seiler). Extra days stay easy.
@@ -204,8 +210,9 @@ namespace FreeVelo.Core.Plans
                     "Two hard interval days a week with enough recovery in between work better than more; any extra day stays easy.",
                     "Zwei harte Intervalltage pro Woche mit genug Erholung dazwischen wirken besser als mehr; ein weiterer Tag nur locker.")),
             new PlanTemplate("maintenance", new LocalizedText("Maintenance", "Erhaltung"),
-                new LocalizedText("Keep your fitness with little time: sweet spot, sprints or micro-bursts, and endurance.", "Form halten mit wenig Zeit: Sweet Spot, Sprints oder Micro-Bursts und Grundlage."),
-                4, 4, 12, new[] { "sweetspot-3x15", "sprints-8x15", "sweetspot-crisscross", "micro-bursts" }, false,
+                new LocalizedText("Keep your fitness with little time: short sweet spot, threshold and VO2max sessions (30–45 min), and endurance.", "Form halten mit wenig Zeit: kurze Sweet-Spot-, Schwellen- und VO2max-Einheiten (30–45 min) und Grundlage."),
+                // The short versions: what keeps fitness is the intensity, not the length of the hard sessions.
+                4, 4, 12, new[] { "sweetspot-3x8", "30-15s-short", "threshold-3x8", "micro-bursts" }, false,
                 // Fitness is kept with far fewer days as long as the intensity stays: VO2max held for 15 weeks at 2 or 4
                 // days a week (Hickson et al. 1981), but not with lower intensity (Hickson et al. 1985); cut frequency only
                 // moderately and keep the intensity (Mujika & Padilla 2000). 3 days: the two hard sessions and one endurance ride.
@@ -349,9 +356,9 @@ namespace FreeVelo.Core.Plans
 
                     if (taperWeek)
                     {
-                        // Taper: hard sessions become short openers, endurance rides 10 % easier and the last one shorter.
+                        // Taper: hard sessions become short openers, endurance rides 45 min and 10 % easier.
                         if (kind == SessionKind.Key) (kind, workout) = (SessionKind.Endurance, Openers);
-                        else if (kind == SessionKind.Endurance) (workout, adjust) = (Endurance, RecoveryWeekPercent);
+                        else if (kind == SessionKind.Endurance) (workout, adjust) = (ShortEndurance, RecoveryWeekPercent);
                     }
 
                     if (testWeek && i == days.Count - 1) (kind, workout, adjust) = (SessionKind.Test, string.IsNullOrEmpty(plan.testWorkoutId) ? RampTest : plan.testWorkoutId, 0);

@@ -178,6 +178,22 @@ public class PlanTests
     }
 
     [Fact]
+    public void MaintenanceUsesShortHardSessionsAndFtpBuildBuildsUpThreshold()
+    {
+        // "Little time": the threshold, sweet spot and VO2max sessions take at most 45 minutes.
+        foreach (string id in PlanTemplates.Find("maintenance")!.KeyWorkouts.Where(id => id != "micro-bursts"))
+            Assert.True(BuiltInWorkouts.Find(id)!.TotalDurationS <= 45 * 60, id);
+
+        // FTP build: the short threshold session in the first week, the full 2 × 20 in the third.
+        var days = new[] { DayOfWeek.Tuesday, DayOfWeek.Thursday, DayOfWeek.Saturday };
+        var plan = PlanTemplates.Create(PlanTemplates.Find("ftp-build")!, 8, days, new DateTime(2026, 11, 9));
+        string[] Keys(int week) => plan.sessions.Where(s => s.week == week && s.Kind == SessionKind.Key).Select(s => s.workoutId).ToArray();
+        Assert.Contains("threshold-3x8", Keys(0));
+        Assert.Contains("threshold-2x20", Keys(2));
+        Assert.Contains("30-15s", PlanTemplates.Find("vo2max")!.KeyWorkouts);
+    }
+
+    [Fact]
     public void LastWeekIsATaperAndNotPrecededByARecoveryWeek()
     {
         var days = new[] { DayOfWeek.Tuesday, DayOfWeek.Thursday, DayOfWeek.Saturday };
@@ -187,6 +203,7 @@ public class PlanTests
         var taper = plan.sessions.Where(s => s.week == 4).ToList();
         Assert.DoesNotContain(taper, s => s.Kind == SessionKind.Key);
         Assert.Contains(taper, s => s.workoutId == PlanTemplates.Openers);
+        Assert.Equal(new[] { PlanTemplates.Openers, PlanTemplates.ShortEndurance, PlanTemplates.Openers }, taper.OrderBy(s => s.date).Select(s => s.workoutId));
 
         // A plan ending with an FTP test: openers, recovery the day before, then the test.
         var build = PlanTemplates.Create(PlanTemplates.Find("ftp-build")!, 8, days, new DateTime(2026, 11, 9));
