@@ -154,6 +154,22 @@ public class WorkoutModelTests
 
         Assert.Equal(90 * 60, BuiltInWorkouts.Find("endurance-90")!.TotalDurationS);
     }
+
+    [Theory]
+    [InlineData("endurance-45")]
+    [InlineData("tempo-2x15")]
+    [InlineData("sweetspot-3x8")]
+    [InlineData("threshold-3x8")]
+    [InlineData("30-15s")]
+    public void ShortWorkoutsFitIn45Minutes(string id)
+    {
+        var w = BuiltInWorkouts.Find(id)!;
+        Assert.InRange(w.TotalDurationS, 30 * 60, 45 * 60);
+        // The description starts with the length the rider sees, so it must match the blocks.
+        int minutes = (w.TotalDurationS + 30) / 60;
+        Assert.StartsWith($"{minutes} min", w.Description.Get("en"), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith($"{minutes} min", w.Description.Get("de"), StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public class WorkoutEngineTests

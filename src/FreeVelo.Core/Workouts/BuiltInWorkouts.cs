@@ -9,14 +9,19 @@ namespace FreeVelo.Core.Workouts
         public static IReadOnlyList<Workout> All { get; } = new[]
         {
             Recovery(),
+            Endurance(45),
             Endurance(60),
             Endurance(90),
+            Tempo2x15(),
             Tempo2x20(),
+            SweetSpot3x8(),
             SweetSpot3x15(),
+            Threshold3x8(),
             Threshold2x20(),
             OverUnders(),
             Vo2Max4x4(),
             Vo2Max5x5(),
+            ThirtyFifteens(),
             FortyTwenties(),
             Sprints(),
             SweetSpot2x20(),
@@ -118,6 +123,52 @@ namespace FreeVelo.Core.Workouts
             {
                 Repeat(2, Steady(20 * 60, 85, "Tempo – steady and controlled", "Tempo – gleichmäßig und kontrolliert"), Steady(5 * 60, 55)),
                 CoolDown(),
+            }));
+
+        // ---- short sessions (30–45 min) for days with little time: fewer, shorter intervals at the same intensities
+
+        public static Workout Tempo2x15() => Create(
+            "tempo-2x15", "Tempo 2×15", "Tempo 2×15", WorkoutCategory.Tempo,
+            "45 min: 2 × 15 min at 85 % FTP – aerobic strength with little fatigue, fine the day before a hard session.",
+            "45 min: 2 × 15 min bei 85 % FTP – aerobe Kraftausdauer mit wenig Ermüdung, passt auch am Tag vor einer harten Einheit.",
+            Concat(WarmUp(7), new WorkoutBlock[]
+            {
+                Repeat(2, Steady(15 * 60, 85, "Tempo – steady, breathe deep but controlled", "Tempo – gleichmäßig, tief aber kontrolliert atmen"), Steady(3 * 60, 55)),
+                CoolDown(5),
+            }));
+
+        public static Workout SweetSpot3x8() => Create(
+            "sweetspot-3x8", "Sweet Spot 3×8", "Sweet Spot 3×8", WorkoutCategory.SweetSpot,
+            "43 min: 3 × 8 min at 92 % FTP with 3 min recovery – 24 minutes of sweet spot when time is short.",
+            "43 min: 3 × 8 min bei 92 % FTP mit 3 min Erholung – 24 Minuten Sweet Spot, wenn die Zeit knapp ist.",
+            Concat(WarmUp(8), new WorkoutBlock[]
+            {
+                Repeat(3, Steady(8 * 60, 92, "Upper sweet spot – hard but sustainable", "Oberer Sweet Spot – fordernd, aber haltbar"), Steady(3 * 60, 55, "Recover", "Erholen")),
+                CoolDown(5),
+            }));
+
+        public static Workout Threshold3x8() => Create(
+            "threshold-3x8", "Threshold 3×8", "Schwelle 3×8", WorkoutCategory.Threshold,
+            "45 min: 3 × 8 min at 100 % FTP with 3 min recovery – raises the threshold with short, focused blocks.",
+            "45 min: 3 × 8 min bei 100 % FTP mit 3 min Erholung – hebt die Schwelle mit kurzen, fokussierten Blöcken.",
+            Concat(WarmUp(10), new WorkoutBlock[]
+            {
+                Repeat(3, Steady(8 * 60, 100, "Threshold – even pacing, no surges", "Schwelle – gleichmäßig, keine Spitzen"), Steady(3 * 60, 50, "Recover", "Erholen")),
+                CoolDown(5),
+            }));
+
+        /// <summary>Short intervals after Rønnestad et al. (2015, 2020): 30 s on / 15 s off keeps the time near VO2max high.</summary>
+        public static Workout ThirtyFifteens() => Create(
+            "30-15s", "30/15s", "30/15s", WorkoutCategory.Vo2Max,
+            "43 min: 3 sets of 10 × (30 s at 120 % / 15 s at 50 % FTP), 3 min between sets – short intervals after Rønnestad, lots of time near VO2max.",
+            "43 min: 3 Sätze à 10 × (30 s bei 120 % / 15 s bei 50 % FTP), 3 min zwischen den Sätzen – kurze Intervalle nach Rønnestad, viel Zeit nahe VO2max.",
+            Concat(WarmUp(10), new WorkoutBlock[]
+            {
+                Repeat(
+                    3,
+                    Repeat(10, Steady(30, 120, "30 on", "30 an", new CadenceRange(95, 110)), Steady(15, 50, "15 off", "15 aus")),
+                    Steady(3 * 60, 50, "Recover", "Erholen")),
+                CoolDown(5),
             }));
 
         public static Workout SweetSpot3x15() => Create(
