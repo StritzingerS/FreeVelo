@@ -11,6 +11,9 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import android.os.Handler
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -276,6 +279,7 @@ internal class GattConnection(
         val characteristics = g.services.flatMap { it.characteristics }
         services = g.services.map { it.uuid }.toSet()
         byteLog?.comment(describeGatt(g))
+        if (GattUuids.FITNESS_MACHINE_SERVICE in services || GattUuids.TACX_FEC_SERVICE in services) requestHighPriority(g)
 
         for (uuid in GattUuids.SUBSCRIBE) {
             val ch = characteristics.firstOrNull { it.uuid == uuid } ?: continue
@@ -313,6 +317,24 @@ internal class GattConnection(
                 append("\n    char ").append(GattUuids.shortName(ch.uuid)).append(" [").append(props).append("]")
             }
         }
+    }
+
+    /**
+     * A trainer gets the short connection interval (7.5–15 ms instead of Android's default 30–50 ms): it sends 10+
+     * notifications a second (FE-C, Cycling Power and Zwift data on a Neo) and takes every command. With more
+     * chances per second a link with interference catches up instead of falling seconds behind (seen on a Neo:
+     * 2–12 s between notifications for a minute and a half). Costs a little battery on phone and trainer; heart
+     * rate straps and controllers stay on the default. Asked again after every reconnect (Android forgets it).
+     */
+    private fun requestHighPriority(g: BluetoothGatt) {
+        val ok = g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+        logLink(if (ok) "high connection priority requested" else "high connection priority refused")
+    }
+
+    /** A timestamped note about the link in the byte log (the comment lines have no time column). */
+    private fun logLink(text: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())
+        byteLog?.comment("$time $address: $text")
     }
 
     private fun handleDisconnect(g: BluetoothGatt, status: Int) {
@@ -360,6 +382,23 @@ internal class GattConnection(
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
                     handleDisconnect(g, status)
                 }
+            }
+        }
+
+        /**
+         * The connection parameters Android and the device agreed on (after the priority request, or when the device
+         * asks for others). Hidden in the SDK (API 26+) but called on most phones; declared without `override` for
+         * that reason, kept by the consumer ProGuard rules.
+         */
+        @Suppress("unused")
+        fun onConnectionUpdated(g: BluetoothGatt, interval: Int, latency: Int, timeout: Int, status: Int) {
+            handler.post {
+                if (closed || g !== gatt) return@post
+                // Interval in units of 1.25 ms, supervision timeout in units of 10 ms.
+                logLink(
+                    "connection interval ${"%.2f".format(Locale.ROOT, interval * 1.25)} ms, latency $latency, " +
+                        "timeout ${timeout * 10} ms" + if (status != BluetoothGatt.GATT_SUCCESS) " (status $status)" else "",
+                )
             }
         }
 
