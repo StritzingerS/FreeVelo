@@ -371,12 +371,59 @@ public class DeviceHubTests
     public void StaleValuesExpire()
     {
         ConnectFtmsTrainer();
+        _hub.OnReady("PEDALS", new[] { Cps });
         _hub.OnData("KICKR", IndoorBike, Ibd(200, 90));
+        _hub.OnData("PEDALS", CyclingPower, new byte[] { 0x00, 0x00, 0xD2, 0x00 });
         Assert.Equal(200, _hub.Live.PowerW);
+        Assert.Equal(210, _hub.Live.PowerMeterPowerW);
 
+        // A trainer sends all the time: a pause of a few seconds is a congested link, its values are kept.
         Advance(3500);
+        Assert.Equal(200, _hub.Live.PowerW);
+        Assert.Equal(90, _hub.Live.CadenceRpm);
+        Assert.Null(_hub.Live.PowerMeterPowerW);
+
+        Advance(3000);
         Assert.Null(_hub.Live.PowerW);
         Assert.Null(_hub.Live.CadenceRpm);
+
+        // Disconnected: gone at once.
+        _hub.OnData("KICKR", IndoorBike, Ibd(200, 90));
+        _hub.OnDisconnected("KICKR");
+        _hub.Tick();
+        Assert.Null(_hub.Live.PowerW);
+    }
+
+    [Fact]
+    public void NeoPowerComesThroughCyclingPowerWhileFecIsSilent()
+    {
+        // Log of 2026-12-14: on a congested link the Neo's FE-C pages came 5–12 s apart, its Cycling Power
+        // notifications every ~2 s. Only FE-C counted, so power and cadence kept dropping to nothing.
+        ConnectNeo();
+        _hub.OnData("NEO", TacxFec.RxCharacteristic, Fec19(180, 84));
+        for (int i = 0; i < 20; i++)
+        {
+            Advance(500);
+            Assert.NotNull(_hub.Live.PowerW);
+            if (i % 4 == 3) _hub.OnData("NEO", CyclingPower, new byte[] { 0x00, 0x00, (byte)(190 + i), 0x00 });
+        }
+
+        Assert.Equal(209, _hub.Live.PowerW);
+
+        // While FE-C comes regularly, it wins.
+        _hub.OnData("NEO", TacxFec.RxCharacteristic, Fec19(180, 84));
+        _hub.OnData("NEO", CyclingPower, new byte[] { 0x00, 0x00, 0xD2, 0x00 });
+        Assert.Equal(180, _hub.Live.PowerW);
+    }
+
+    private static readonly Guid CyclingPower = GattUuids.FromShort(GattUuids.CyclingPowerMeasurement);
+
+    /// <summary>FE-C trainer data page 0x19 as the Neo sends it.</summary>
+    internal static byte[] Fec19(int power, int cadenceRpm)
+    {
+        var msg = new byte[] { 0xA4, 0x09, 0x4E, 0x05, 0x19, 0x01, (byte)cadenceRpm, 0x00, 0x00, (byte)power, (byte)((power >> 8) & 0x0F), 0x30, 0x00 };
+        msg[12] = msg.Take(12).Aggregate((byte)0, (a, b) => (byte)(a ^ b));
+        return msg;
     }
 
     [Fact]

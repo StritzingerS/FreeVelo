@@ -82,6 +82,14 @@ namespace FreeVelo.Devices.Session
         /// <summary>Values older than this are dropped.</summary>
         public const long StaleAfterMs = 3000;
 
+        /// <summary>
+        /// The trainer's power, cadence and speed are kept this long while it stays connected: trainers send all the
+        /// time, also when standing still, so a pause means a congested link (seen on a Neo: 2–5 s between
+        /// notifications for a minute and a half), not a rider who stopped. Dropping them after 3 s made power and
+        /// cadence flicker between 0 and the real value, and the virtual bike slow down.
+        /// </summary>
+        public const long TrainerStaleAfterMs = 6000;
+
         /// <summary>Maximum ERG change per second when ramping to a new target.</summary>
         public const double ErgRampWattsPerSecond = 50;
 
@@ -103,6 +111,13 @@ namespace FreeVelo.Devices.Session
 
         /// <summary>The same for the road in SIM mode.</summary>
         public const long SimRefreshMs = 10_000;
+
+        /// <summary>
+        /// A trainer's own protocol (FTMS / FE-C) is preferred for power and cadence; its Cycling Power service fills in
+        /// when nothing came that way for this long. On a congested link the Neo's FE-C pages came seconds apart while
+        /// its Cycling Power notifications still got through every second or two.
+        /// </summary>
+        private const long ProtocolPreferredMs = 2000;
 
         /// <summary>Steps of an ERG ramp go out at most this often (the final target right away).</summary>
         private const long ErgStepIntervalMs = 500;
@@ -135,6 +150,8 @@ namespace FreeVelo.Devices.Session
         private (long Ms, double Value)? _trainerSpeed;
         private (long Ms, int Value)? _heartRate;
         private (long Ms, int Value)? _trainerHeartRate;
+        private long _protocolPowerMs = NeverMs;
+        private long _protocolCadenceMs = NeverMs;
 
         // Trainer control state
         private bool _ergMode;
@@ -161,6 +178,7 @@ namespace FreeVelo.Devices.Session
         private bool _shiftHandshakeSent;
         private bool _shiftGradeSent;
         private bool _shiftWasUsed;
+        private double _gearCorrection = 1;
 
         private sealed class ControllerLink
         {
@@ -331,6 +349,10 @@ namespace FreeVelo.Devices.Session
 
             if (address == TrainerAddress)
             {
+                // Kept longer than other values while connected (TrainerStaleAfterMs), so dropped right away here.
+                _trainerPowerValue = null;
+                _trainerCadence = null;
+                _trainerSpeed = null;
                 _trainerReady = false;
                 _ftmsControlGranted = false;
                 _ftmsControlRequested = false;
@@ -403,15 +425,15 @@ namespace FreeVelo.Devices.Session
             }
             else if (characteristic == IndoorBikeDataChar && IndoorBikeData.TryParse(data, out var ibd) && ibd != null)
             {
-                if (ibd.PowerW.HasValue) _trainerPowerValue = (now, ibd.PowerW.Value);
-                if (ibd.CadenceRpm.HasValue) _trainerCadence = (now, _trainerCadenceFilter.Next(now, ibd.CadenceRpm.Value, ibd.PowerW));
+                if (ibd.PowerW.HasValue) _trainerPowerValue = (_protocolPowerMs = now, ibd.PowerW.Value);
+                if (ibd.CadenceRpm.HasValue) _trainerCadence = (_protocolCadenceMs = now, _trainerCadenceFilter.Next(now, ibd.CadenceRpm.Value, ibd.PowerW));
                 if (ibd.SpeedKmh.HasValue) _trainerSpeed = (now, ibd.SpeedKmh.Value);
                 if (ibd.HeartRateBpm.HasValue && ibd.HeartRateBpm > 0) _trainerHeartRate = (now, ibd.HeartRateBpm.Value);
             }
             else if (characteristic == TacxFec.RxCharacteristic && FecData.TryParse(data, out var fec) && fec != null)
             {
-                if (fec.PowerW.HasValue) _trainerPowerValue = (now, fec.PowerW.Value);
-                if (fec.CadenceRpm.HasValue) _trainerCadence = (now, _trainerCadenceFilter.Next(now, fec.CadenceRpm.Value, Value(_trainerPowerValue, now)));
+                if (fec.PowerW.HasValue) _trainerPowerValue = (_protocolPowerMs = now, fec.PowerW.Value);
+                if (fec.CadenceRpm.HasValue) _trainerCadence = (_protocolCadenceMs = now, _trainerCadenceFilter.Next(now, fec.CadenceRpm.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs)));
                 if (fec.SpeedKmh.HasValue) _trainerSpeed = (now, fec.SpeedKmh.Value);
                 if (fec.HeartRateBpm.HasValue) _trainerHeartRate = (now, fec.HeartRateBpm.Value);
                 if (fec.Page == 0x19 && fec.TrainerStatus.HasFlag(FecTrainerStatus.UserConfigurationRequired))
@@ -453,9 +475,12 @@ namespace FreeVelo.Devices.Session
 
                 if (isTrainer)
                 {
-                    // Trainers with a dedicated protocol report power there; CPS is only a fallback.
-                    if (TrainerProtocol == TrainerProtocol.None || !Fresh(_trainerPowerValue, now)) _trainerPowerValue = (now, cps.PowerW);
-                    if (cadence.HasValue && !Fresh(_trainerCadence, now)) _trainerCadence = (now, cadence.Value);
+                    // Trainers with a dedicated protocol report power there; CPS fills in while that is silent.
+                    if (TrainerProtocol == TrainerProtocol.None || now - _protocolPowerMs > ProtocolPreferredMs) _trainerPowerValue = (now, cps.PowerW);
+                    if (cadence.HasValue && now - _protocolCadenceMs > ProtocolPreferredMs)
+                    {
+                        _trainerCadence = (now, _trainerCadenceFilter.Next(now, cadence.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs)));
+                    }
                 }
                 else
                 {
@@ -479,6 +504,13 @@ namespace FreeVelo.Devices.Session
             }
 
             UpdateLive(now);
+
+            // A cadence glitch starting or ending changes the gear the trainer needs (see TickTrainerShifting): sent
+            // right away, as a corrected gear left on a moment too long feels like a kick in the pedals.
+            if (isTrainer && _trainerReady && UsesTrainerShifting && _shiftGradeSent && _trainerCadenceFilter.Correction != _gearCorrection)
+            {
+                TickTrainerShifting(address, now);
+            }
         }
 
         /// <summary>Combined live values (updated by <see cref="OnData"/> and <see cref="Tick"/>).</summary>
@@ -486,25 +518,25 @@ namespace FreeVelo.Devices.Session
 
         private void UpdateLive(long now)
         {
-            int? trainer = Value(_trainerPowerValue, now);
+            int? trainer = Value(_trainerPowerValue, now, TrainerStaleAfterMs);
             int? meter = Value(_meterPowerValue, now);
             Live.TrainerPowerW = trainer;
             Live.PowerMeterPowerW = meter;
             Live.PowerW = PowerSource == PowerSource.PowerMeter ? meter ?? trainer : trainer ?? meter;
 
-            double? trainerCad = Value(_trainerCadence, now);
+            double? trainerCad = Value(_trainerCadence, now, TrainerStaleAfterMs);
             double? meterCad = Value(_meterCadence, now);
             Live.CadenceRpm = PowerSource == PowerSource.PowerMeter ? meterCad ?? trainerCad : trainerCad ?? meterCad;
 
-            Live.TrainerSpeedKmh = Value(_trainerSpeed, now);
+            Live.TrainerSpeedKmh = Value(_trainerSpeed, now, TrainerStaleAfterMs);
             Live.HeartRateBpm = Value(_heartRate, now) ?? Value(_trainerHeartRate, now);
         }
 
-        private static bool Fresh<T>((long Ms, T Value)? sample, long now) where T : struct =>
-            sample.HasValue && now - sample.Value.Ms <= StaleAfterMs;
+        private static bool Fresh<T>((long Ms, T Value)? sample, long now, long staleAfterMs = StaleAfterMs) where T : struct =>
+            sample.HasValue && now - sample.Value.Ms <= staleAfterMs;
 
-        private static T? Value<T>((long Ms, T Value)? sample, long now) where T : struct =>
-            Fresh(sample, now) ? sample!.Value.Value : (T?)null;
+        private static T? Value<T>((long Ms, T Value)? sample, long now, long staleAfterMs = StaleAfterMs) where T : struct =>
+            Fresh(sample, now, staleAfterMs) ? sample!.Value.Value : (T?)null;
 
         // ------------------------------------------------------------------ trainer control
 
@@ -808,8 +840,20 @@ namespace FreeVelo.Devices.Session
                 }
             }
 
+            // The trainer works out the speed from its own cadence and the gear: while it reports a fraction of the real
+            // cadence (Neo glitch) it would think the rider freewheels and drop the resistance, so the gear makes up for it.
+            double correction = Fresh(_trainerCadence, now, TrainerStaleAfterMs) ? _trainerCadenceFilter.Correction : 1;
+            if ((correction > 1) != (_gearCorrection > 1))
+            {
+                Log?.Invoke(correction > 1
+                    ? $"Trainer reports {1 / correction:0%} of the cadence: gear ×{correction:0.00} so the resistance stays"
+                    : "Trainer cadence back: gear as chosen");
+            }
+
+            _gearCorrection = correction;
+
             // Gears only take effect once a grade has been sent; a shift goes out right away (no rate limit).
-            double factor = Math.Round(_gearFactor!.Value, 4);
+            double factor = Math.Round(_gearFactor!.Value * correction, 4);
             if (_shiftGradeSent && (_resendNeeded || double.IsNaN(_gearSent) || Math.Abs(factor - _gearSent) > 1e-4))
             {
                 if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(factor), null)
