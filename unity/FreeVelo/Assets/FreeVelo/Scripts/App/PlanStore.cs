@@ -122,9 +122,7 @@ namespace FreeVelo.App
             // Built-ins as the rider edited them (Templates holds the edited versions)
             return WorkoutStore.Library.Templates.FirstOrDefault(w => w.Id == session.workoutId)
                 ?? BuiltInWorkouts.Find(session.workoutId)
-                ?? (session.workoutId == "ftp-ramp" ? FtpTests.Create(FtpTestKind.Ramp)
-                    : session.workoutId == "ftp-20min" ? FtpTests.Create(FtpTestKind.TwentyMinute)
-                    : session.workoutId == "ftp-2x8" ? FtpTests.Create(FtpTestKind.TwoByEight) : null);
+                ?? (FtpTests.KindOf(session.workoutId) is FtpTestKind test ? FtpTests.Create(test) : null);
         }
 
         public static void Replace(TrainingPlan plan)
