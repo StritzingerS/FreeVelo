@@ -190,14 +190,8 @@ namespace FreeVelo.Core.Training
                 Category = WorkoutCategory.FtpTest,
                 Author = "FreeVelo",
                 Description = new LocalizedText(
-                    "Record Power Output 1-12 (Gotti et al., Int J Sports Med 2026): 10 min warm-up, 1 min all-out, 20 min easy, " +
-                    "then 12 min all-out. FTP = 12-min power − 5 % of the 1-min power, so a strong sprint lowers the estimate instead of raising it. " +
-                    "Validated with trained cyclists: reliable for following your progress; the value itself can be a few watts off your lab threshold. " +
-                    "Test rested (no hard sessions for 48 h), with a fan, and repeat every 6–8 weeks under the same conditions.",
-                    "Record Power Output 1-12 (Gotti et al., Int J Sports Med 2026): 10 min aufwärmen, 1 min maximal, 20 min locker, " +
-                    "dann 12 min maximal. FTP = 12-min-Leistung − 5 % der 1-min-Leistung, ein starker Sprint senkt die Schätzung also, statt sie zu erhöhen. " +
-                    "Mit trainierten Radfahrern überprüft: zuverlässig, um deine Entwicklung zu verfolgen; der Wert selbst kann einige Watt von deiner Laborschwelle abweichen. " +
-                    "Ausgeruht testen (48 h keine harten Einheiten), mit Ventilator, und alle 6–8 Wochen unter gleichen Bedingungen wiederholen."),
+                    "1 min all-out, 20 min easy, then 12 min all-out (Gotti et al., 2026). FTP = 12-min average − 5 % of the 1-min average, so it accounts for sprinters.",
+                    "1 min maximal, 20 min locker, dann 12 min maximal (Gotti et al., 2026). FTP = 12-min-Schnitt − 5 % des 1-min-Schnitts, berücksichtigt also Sprinter."),
             };
 
             // 10 min warm-up as in the protocol: build up, 3 × 15 s fast and hard (activates without emptying the anaerobic reserve), 2 min easy.
