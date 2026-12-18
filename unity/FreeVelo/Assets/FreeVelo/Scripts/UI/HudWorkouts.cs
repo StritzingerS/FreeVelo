@@ -61,7 +61,7 @@ namespace FreeVelo.UI
             var library = WorkoutStore.Library;
             if (_workoutTab == WorkoutTab.Library) return library.Templates;
             if (_workoutTab == WorkoutTab.Mine) return library.Workouts;
-            return _ftpTests ??= new[] { FtpTests.Create(FtpTestKind.Ramp), FtpTests.Create(FtpTestKind.TwentyMinute), FtpTests.Create(FtpTestKind.TwoByEight) };
+            return _ftpTests ??= new[] { FtpTests.Create(FtpTestKind.Ramp), FtpTests.Create(FtpTestKind.TwentyMinute), FtpTests.Create(FtpTestKind.TwoByEight), FtpTests.Create(FtpTestKind.RecordPowerOutput) };
         }
 
         /// <summary>

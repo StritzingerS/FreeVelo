@@ -48,6 +48,19 @@ namespace FreeVelo.UI
             var body = scroll.contentContainer;
             card.Add(scroll);
 
+            // RPO 1–12 test: how the FTP came about, and what makes it less trustworthy.
+            if (s.EstimatedFtpW.HasValue && s.RpoPowers.HasValue)
+            {
+                var (p1, p12) = s.RpoPowers.Value;
+                body.Add(Kit.Text($"1 min {p1:0} W · 12 min {p12:0} W → FTP = {p12:0} − 5 % × {p1:0} = {s.EstimatedFtpW} W", "fv-hint"));
+            }
+
+            foreach (var warning in s.FtpWarnings ?? new List<FreeVelo.Core.Training.FtpTestWarning>())
+            {
+                string key = warning == FreeVelo.Core.Training.FtpTestWarning.StartedTooFast ? "ftp_warn_fast" : "ftp_warn_short";
+                body.Add(Kit.Text(L.Get(key), "fv-hint fv-warning fv-gap-top-small"));
+            }
+
             // Stat tiles: the ride (time, distance, elevation), then the effort (power, calories, heart rate).
             var tiles = Kit.Grid(150, 10, 3);
             foreach (var (label, value) in new[]

@@ -104,8 +104,8 @@ namespace FreeVelo.UI
             if (showTests)
             {
                 // Which FTP test the plan uses (start and/or end), with a recommendation for each.
-                setup.Add(Kit.Field(L.Get("plan_test"), Kit.Segmented(b, new[] { L.Get("test_20min"), L.Get("test_ramp"), L.Get("test_2x8") }, () => _planTest, i => _planTest = i)));
-                setup.Add(Kit.Text(b, () => L.Get(_planTest == 0 ? "test_hint_20min" : _planTest == 1 ? "test_hint_ramp" : "test_hint_2x8"), "fv-hint fv-gap-top-small"));
+                setup.Add(Kit.Field(L.Get("plan_test"), Kit.Segmented(b, new[] { L.Get("test_20min"), L.Get("test_ramp"), L.Get("test_2x8"), L.Get("test_rpo") }, () => _planTest, i => _planTest = i)));
+                setup.Add(Kit.Text(b, () => L.Get(_planTest == 0 ? "test_hint_20min" : _planTest == 1 ? "test_hint_ramp" : _planTest == 2 ? "test_hint_2x8" : "test_hint_rpo"), "fv-hint fv-gap-top-small"));
                 if (startTest)
                 {
                     string why = lastTest.HasValue

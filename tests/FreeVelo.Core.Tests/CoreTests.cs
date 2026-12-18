@@ -398,6 +398,77 @@ public class FtpTestTests
 
         Assert.Equal(261, FtpTests.EstimateFtp(FtpTestKind.TwoByEight, watts, test)); // 290 × 0.9
     }
+
+    [Fact]
+    public void RecordPowerOutputFollowsTheProtocol()
+    {
+        var test = FtpTests.Create(FtpTestKind.RecordPowerOutput);
+        Assert.Equal("ftp-rpo", test.Id);
+        var segments = test.Flatten();
+        var efforts = segments.Where(s => s.Block is FreeRideBlock f && f.IsMaxEffort).ToList();
+        Assert.Equal(new[] { 60, 720 }, efforts.Select(e => e.DurationS));
+        Assert.Equal(600, efforts[0].StartS); // 10 min warm-up
+        Assert.Equal(efforts[0].EndS + 1200, efforts[1].StartS); // 20 min recovery in between
+        Assert.Equal(3, segments.Count(s => s.Block is SteadyBlock b && b.DurationS == 15 && b.Cadence.HasValue && b.Cadence.Value.Min >= 110));
+        Assert.Equal(60 * 55, test.TotalDurationS); // 10 + 1 + 20 + 12 + 12 min
+        var recovery = (SteadyBlock)segments.Single(s => s.StartS == efforts[0].EndS).Block;
+        Assert.Equal(PowerTarget.Watts(100), recovery.Target);
+    }
+
+    [Fact]
+    public void RecordPowerOutputRecoveryStaysBelowHalfTheFtp()
+    {
+        Assert.Equal(100, FtpTests.RpoRecoveryW(0)); // unknown FTP: as in the protocol
+        Assert.Equal(100, FtpTests.RpoRecoveryW(300));
+        Assert.Equal(100, FtpTests.RpoRecoveryW(200));
+        Assert.Equal(90, FtpTests.RpoRecoveryW(180));
+        Assert.Equal(75, FtpTests.RpoRecoveryW(150));
+
+        var test = FtpTests.Create(FtpTestKind.RecordPowerOutput, 150);
+        var first = test.Flatten().First(s => s.Block is FreeRideBlock);
+        Assert.Equal(PowerTarget.Watts(75), ((SteadyBlock)test.Flatten().Single(s => s.StartS == first.EndS).Block).Target);
+        // Pacing cues name watts once the FTP is known
+        var twelve = (FreeRideBlock)test.Flatten().Last(s => s.Block is FreeRideBlock).Block;
+        Assert.Contains("~160 W", twelve.Cues[0].Text.Get("de"));
+    }
+
+    [Fact]
+    public void RecordPowerOutputFormulaAndChecks()
+    {
+        var test = FtpTests.Create(FtpTestKind.RecordPowerOutput);
+        var efforts = test.Flatten().Where(s => s.Block is FreeRideBlock f && f.IsMaxEffort).ToList();
+        var watts = Enumerable.Repeat(100.0, test.TotalDurationS).ToList();
+        for (int i = efforts[0].StartS; i < efforts[0].EndS; i++) watts[i] = 500;
+        for (int i = efforts[1].StartS; i < efforts[1].EndS; i++) watts[i] = 300;
+
+        Assert.Equal(275, FtpTests.EstimateFtp(FtpTestKind.RecordPowerOutput, watts, test)); // 300 − 5 % × 500
+        Assert.Empty(FtpTests.Check(FtpTestKind.RecordPowerOutput, watts, test));
+        Assert.Null(FtpTests.EstimateFtp(FtpTestKind.RecordPowerOutput, watts.Take(efforts[1].EndS - 1).ToList(), test));
+
+        // Live: in the minute only its average, in the 12 minutes also the FTP so far
+        Assert.Equal((500, (int?)null), FtpTests.Live(FtpTestKind.RecordPowerOutput, watts.Take(efforts[0].StartS + 30).ToList(), test));
+        Assert.Equal((300, (int?)275), FtpTests.Live(FtpTestKind.RecordPowerOutput, watts.Take(efforts[1].StartS + 200).ToList(), test));
+        Assert.Null(FtpTests.Live(FtpTestKind.RecordPowerOutput, watts.Take(efforts[0].EndS + 60).ToList(), test));
+        Assert.Null(FtpTests.Live(FtpTestKind.TwentyMinute, watts, test));
+
+        // A soft minute and a start that is too fast are flagged
+        for (int i = efforts[0].StartS; i < efforts[0].EndS; i++) watts[i] = 350;
+        for (int i = efforts[1].StartS; i < efforts[1].StartS + 120; i++) watts[i] = 360;
+        Assert.Equal(new[] { FtpTestWarning.ShortEffortNotMaximal, FtpTestWarning.StartedTooFast }, FtpTests.Check(FtpTestKind.RecordPowerOutput, watts, test));
+    }
+
+    [Fact]
+    public void TestsAreFoundByTheirId()
+    {
+        foreach (FtpTestKind kind in Enum.GetValues(typeof(FtpTestKind)))
+        {
+            Assert.Equal(FtpTests.IdOf(kind), FtpTests.Create(kind).Id);
+            Assert.Equal(kind, FtpTests.KindOf(FtpTests.IdOf(kind)));
+        }
+
+        Assert.Null(FtpTests.KindOf("sweet-spot"));
+        Assert.Null(FtpTests.KindOf(null));
+    }
 }
 
 public class PowerZoneEditingTests

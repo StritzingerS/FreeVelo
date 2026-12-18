@@ -16,8 +16,8 @@ namespace FreeVelo.UI
         private string _planTemplate = "ftp-build";
         private int _planWeeks = 8;
 
-        /// <summary>FTP test at the end of the plan: 20 min (recommended, most accurate), ramp, 2 × 8 min.</summary>
-        private static readonly string[] PlanTests = { "ftp-20min", "ftp-ramp", "ftp-2x8" };
+        /// <summary>FTP test at the end of the plan: 20 min (recommended, most accurate), ramp, 2 × 8 min, RPO 1-12.</summary>
+        private static readonly string[] PlanTests = { "ftp-20min", "ftp-ramp", "ftp-2x8", "ftp-rpo" };
         private int _planTest;
         private readonly HashSet<DayOfWeek> _planDays = new HashSet<DayOfWeek> { DayOfWeek.Tuesday, DayOfWeek.Thursday, DayOfWeek.Saturday };
 

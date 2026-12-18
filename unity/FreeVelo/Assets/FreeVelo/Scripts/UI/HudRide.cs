@@ -988,7 +988,9 @@ namespace FreeVelo.UI
                     _wKind.text = (seg.Repeat.HasValue ? $"{L.Get("interval")} {seg.Repeat}" : L.Get("block")).ToUpperInvariant();
                 }
 
-                int targetKey = state.TargetW ?? -1;
+                // RPO 1–12 test, in an all-out effort: the average so far and the FTP it would give, in place of "free ride".
+                var live = state.TargetW.HasValue ? null : _ride.FtpTestLive;
+                int targetKey = state.TargetW ?? (live.HasValue ? -(2 + (live.Value.AvgW * 4096) + (live.Value.FtpW ?? 0)) : -1);
                 if (targetKey != _wTargetKey)
                 {
                     _wTargetKey = targetKey;
@@ -997,6 +999,11 @@ namespace FreeVelo.UI
                     {
                         _wZone.style.backgroundColor = ZoneColor(state.TargetW.Value, ftp);
                         _wTarget.text = $"{state.TargetW} W <size=50%><color=#B3BECA>{state.TargetW.Value * 100.0 / ftp:0} %</color></size>";
+                    }
+                    else if (live.HasValue)
+                    {
+                        string avg = string.Format(L.Get("effort_avg"), live.Value.AvgW);
+                        _wTarget.text = live.Value.FtpW.HasValue ? $"{avg} <size=50%><color=#B3BECA>FTP ≈ {live.Value.FtpW} W</color></size>" : avg;
                     }
                     else
                     {

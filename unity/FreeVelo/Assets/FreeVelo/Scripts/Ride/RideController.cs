@@ -43,6 +43,12 @@ namespace FreeVelo.Ride
         /// <summary>Energy burned in kcal: about the mechanical work in kJ (body efficiency ≈ 24 % cancels 4.184 kJ/kcal).</summary>
         public double Kcal;
         public int? EstimatedFtpW;
+
+        /// <summary>What makes <see cref="EstimatedFtpW"/> less trustworthy (e.g. RPO 1–12 started too fast); empty if nothing.</summary>
+        public IReadOnlyList<FtpTestWarning> FtpWarnings = new List<FtpTestWarning>();
+
+        /// <summary>RPO 1–12 test: average power of the 1-minute and the 12-minute effort (null for other rides).</summary>
+        public (double P1, double P12)? RpoPowers;
         public IReadOnlyDictionary<int, double> PowerCurve;
 
         /// <summary>Saved FIT file (null if nothing was recorded or saving failed).</summary>
@@ -236,6 +242,8 @@ namespace FreeVelo.Ride
         /// <summary>Starts a ride; <paramref name="workout"/> null = free ride; <paramref name="intensity"/> from the training plan.</summary>
         public void StartRide(Workout workout, double intensity = 1.0)
         {
+            // The RPO 1–12 test adapts to the rider's FTP (recovery at most half the FTP, pacing cues in watts).
+            if (FtpTestOf(workout) == FtpTestKind.RecordPowerOutput) workout = FtpTests.Create(FtpTestKind.RecordPowerOutput, AppSettings.FtpW);
             _ble.ApplySettings();
             IsGroupRide = Group != null && Group.Lobby != null;
             // Group rides follow the lobby's route (main loop or round the mountain; the server's Keep Together
@@ -275,6 +283,7 @@ namespace FreeVelo.Ride
             if (Gears.Count != AppSettings.GearCount) Gears = new VirtualGears(AppSettings.GearCount);
             Gears.Set(Gears.NearestGear(Gears.ReferenceRatio));
             _ftpTest = FtpTestOf(workout);
+            _ftpLiveKey = -1;
 
             // Failing is the goal of a ramp test: no ERG reduction at low cadence.
             _ble.Hub.LowCadenceProtectionEnabled = _ftpTest != FtpTestKind.Ramp;
@@ -357,6 +366,8 @@ namespace FreeVelo.Ride
                 PowerCurve = PowerMetrics.PowerCurve(power),
                 Climbs = new List<ClimbEffort>(_climbEfforts),
                 EstimatedFtpW = _ftpTest.HasValue && Engine != null ? FtpTests.EstimateFtp(_ftpTest.Value, power, Engine.Workout) : null,
+                FtpWarnings = _ftpTest.HasValue && Engine != null ? FtpTests.Check(_ftpTest.Value, power, Engine.Workout) : new List<FtpTestWarning>(),
+                RpoPowers = _ftpTest == FtpTestKind.RecordPowerOutput && Engine != null ? FtpTests.RpoPowers(power, Engine.Workout) : null,
                 FitPath = SaveFit(ftp),
             };
             if (Summary.FitPath != null)
@@ -822,14 +833,28 @@ namespace FreeVelo.Ride
             Debug.Log($"FreeVelo: caught up {seconds:0} s after the app was in the background");
         }
 
-        private static FtpTestKind? FtpTestOf(Workout workout)
+        private static FtpTestKind? FtpTestOf(Workout workout) => FtpTests.KindOf(workout?.Id);
+
+        private int _ftpLiveKey = -1;
+        private (int AvgW, int? FtpW)? _ftpLive;
+
+        /// <summary>
+        /// RPO 1–12 test, during an all-out effort: its average so far and, in the 12 minutes, the FTP it would give.
+        /// Null otherwise. Worked out once per recorded second.
+        /// </summary>
+        public (int AvgW, int? FtpW)? FtpTestLive
         {
-            switch (workout?.Id)
+            get
             {
-                case "ftp-ramp": return FtpTestKind.Ramp;
-                case "ftp-20min": return FtpTestKind.TwentyMinute;
-                case "ftp-2x8": return FtpTestKind.TwoByEight;
-                default: return null;
+                if (_ftpTest != FtpTestKind.RecordPowerOutput || Engine == null || _recording == null) return null;
+                int key = _recording.Samples.Count;
+                if (key != _ftpLiveKey)
+                {
+                    _ftpLiveKey = key;
+                    _ftpLive = FtpTests.Live(_ftpTest.Value, _recording.PowerSeries(), Engine.Workout);
+                }
+
+                return _ftpLive;
             }
         }
 

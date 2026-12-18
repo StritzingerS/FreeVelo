@@ -267,7 +267,7 @@ namespace FreeVelo.Core.Plans
         /// <summary>True if the last FTP test is older than <see cref="FtpFreshDays"/> days, or there was none.</summary>
         public static bool NeedsStartTest(DateTime? lastTest, DateTime today) => !lastTest.HasValue || (today.Date - lastTest.Value.Date).TotalDays > FtpFreshDays;
 
-        /// <summary>Same, with the FTP test the plan ends with (<see cref="RampTest"/>, "ftp-20min" or "ftp-2x8").</summary>
+        /// <summary>Same, with the FTP test the plan ends with (<see cref="RampTest"/>, "ftp-20min", "ftp-2x8" or "ftp-rpo").</summary>
         public static TrainingPlan Create(PlanTemplate template, int weeks, IEnumerable<DayOfWeek> weekdays, DateTime today, string testWorkoutId) =>
             Create(template, weeks, weekdays, today, testWorkoutId, startTest: false);
 

@@ -16,7 +16,7 @@ Pure C# logic lives in `src/FreeVelo.Core` (tested with xUnit, no Unity needed);
 - [x] Power zones (Coggan 7, editable as % FTP or watts)
 - [x] Metrics: NP, IF, TSS, mean-max / power curve, time in zones
 - [x] Built-in workouts (recovery, endurance, tempo, sweet spot, threshold, over-unders, 4×4, 5×5, 40/20s, sprints)
-- [x] FTP tests (ramp, 20 min, 2×8 min) with evaluation
+- [x] FTP tests (ramp, 20 min, 2×8 min, RPO 1-12) with evaluation
 - [x] Workout file format: ZWO-compatible XML with FreeVelo extensions (nested repeats, watts, de/en); workout library
 - [x] Import `.zwo`, `.erg`, `.mrc` (Android file picker); export/share as standard `.zwo`
 - [x] Ride recorder (1 s samples: power, HR, cadence, speed, distance, altitude, target; lap per workout block)
