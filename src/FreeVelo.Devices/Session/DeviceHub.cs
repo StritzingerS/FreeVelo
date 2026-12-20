@@ -676,7 +676,11 @@ namespace FreeVelo.Devices.Session
             if (protect != LowCadenceProtectionActive)
             {
                 LowCadenceProtectionActive = protect;
-                Log?.Invoke(protect ? "Low cadence – ERG target reduced" : "Cadence ok – ERG target restored");
+                // With cadence and power, so a log shows whether the rider really slowed down or the trainer glitched.
+                string live = $"{cadence ?? 0:0} rpm, {Live.PowerW?.ToString() ?? "–"} W";
+                Log?.Invoke(protect
+                    ? $"Low cadence ({live}) – ERG target {_ergTarget} → {Math.Round(_ergTarget * LowCadenceFactor):0} W"
+                    : $"Cadence ok ({live}) – ERG target {_ergTarget} W restored");
             }
 
             double goal = protect ? _ergTarget * LowCadenceFactor : _ergTarget;

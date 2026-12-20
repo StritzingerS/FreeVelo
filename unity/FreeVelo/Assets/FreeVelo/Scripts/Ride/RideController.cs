@@ -292,9 +292,31 @@ namespace FreeVelo.Ride
             if (IsGroupRide) Group.StartLive();
             RideKeepAlive.Start(_recording.Name, L.Get("ride_running"));
             _notificationTimer = 0;
+            string kind = Engine != null ? $"workout, {Engine.Segments.Count} blocks, {workout.TotalDurationS / 60} min" : IsGroupRide ? "group ride" : "free ride";
+            _ble.AddLog($"Ride start: {title} ({kind}) · FTP {AppSettings.FtpW} W");
         }
 
-        public void TogglePause() => IsPaused = !IsPaused;
+        public void TogglePause()
+        {
+            IsPaused = !IsPaused;
+            _ble.AddLog(IsPaused ? $"Ride paused after {ElapsedS / 60:0.0} min" : $"Ride resumed at {ElapsedS / 60:0.0} min");
+        }
+
+        /// <summary>
+        /// The workout reached a new block: a FIT lap, and a log line, so a log shows the targets next to what the
+        /// trainer and the low-cadence protection did.
+        /// </summary>
+        private void OnNewSegment()
+        {
+            if (_lastSegmentIndex >= 0) _recording.StartLap();
+            _lastSegmentIndex = Engine.CurrentIndex;
+            var segment = WorkoutState?.Segment;
+            if (segment == null) return;
+            string target = segment.IsFreeRide ? "free ride"
+                : segment.Block is RampBlock ? $"ramp from {WorkoutState.TargetW} W"
+                : $"{WorkoutState.TargetW} W";
+            _ble.AddLog($"Block {segment.Index + 1}/{Engine.Segments.Count}: {segment.DurationS / 60}:{segment.DurationS % 60:00} {target}");
+        }
 
         public void SkipBlock() => Engine?.SkipSegment();
 
@@ -322,6 +344,7 @@ namespace FreeVelo.Ride
         {
             if (State != RideState.Riding) return;
             State = RideState.Finished;
+            _ble.AddLog($"Ride end after {ElapsedS / 60:0.0} min, {RideDistanceM / 1000:0.0} km");
             RideKeepAlive.Stop();
             if (IsGroupRide) Group.StopLive(); // still in the group ride (waiting room) until the rider leaves it
             if ((IsGroupRide || _fixedRoute) && Map != null)
@@ -574,11 +597,7 @@ namespace FreeVelo.Ride
                     foreach (var cue in WorkoutState.NewCues) ShowCue(cue.Text.Get(AppSettings.Language));
 
                     // One FIT lap per workout block.
-                    if (Engine.CurrentIndex != _lastSegmentIndex && !Engine.IsFinished)
-                    {
-                        if (_lastSegmentIndex >= 0) _recording.StartLap();
-                        _lastSegmentIndex = Engine.CurrentIndex;
-                    }
+                    if (Engine.CurrentIndex != _lastSegmentIndex && !Engine.IsFinished) OnNewSegment();
                 }
 
                 _sampleTimer += dt;
@@ -815,11 +834,7 @@ namespace FreeVelo.Ride
                 if (Engine != null && !Engine.IsFinished)
                 {
                     WorkoutState = Engine.Update(1);
-                    if (Engine.CurrentIndex != _lastSegmentIndex && !Engine.IsFinished)
-                    {
-                        if (_lastSegmentIndex >= 0) _recording.StartLap();
-                        _lastSegmentIndex = Engine.CurrentIndex;
-                    }
+                    if (Engine.CurrentIndex != _lastSegmentIndex && !Engine.IsFinished) OnNewSegment();
 
                     CompleteWorkoutIfDone(background: false);
                 }

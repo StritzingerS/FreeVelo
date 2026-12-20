@@ -175,6 +175,8 @@ public class DeviceHubTests
     public void LowCadenceReducesErgTarget()
     {
         ConnectFtmsTrainer();
+        var log = new List<string>();
+        _hub.Log += log.Add;
         _hub.SetErgTarget(300);
         Advance(250);
         Assert.Equal(300, _hub.SentErgTargetW);
@@ -187,6 +189,7 @@ public class DeviceHubTests
 
         Assert.True(_hub.LowCadenceProtectionActive);
         Assert.Equal(210, _hub.SentErgTargetW); // 70 %
+        Assert.Contains("Low cadence (40 rpm, 250 W) – ERG target 300 → 210 W", log);
 
         for (int i = 0; i < 20; i++)
         {
@@ -196,6 +199,7 @@ public class DeviceHubTests
 
         Assert.False(_hub.LowCadenceProtectionActive);
         Assert.Equal(300, _hub.SentErgTargetW);
+        Assert.Contains("Cadence ok (80 rpm, 220 W) – ERG target 300 W restored", log);
     }
 
     [Fact]

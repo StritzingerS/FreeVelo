@@ -108,7 +108,7 @@ namespace FreeVelo.App
             string threads = _main > 0 ? $" [main {_main / _timed:0.0} render {_render / _timed:0.0}]" : "";
             string cpuGpu = _timed > 0 ? $" · CPU {_cpu / _timed:0.0}{threads} GPU {(_gpu > 0 ? (_gpu / _timed).ToString("0.0") : "n/a")} ms" : "";
             string render = _drawCalls.Valid && _drawCalls.LastValue > 0 ? $" · draw calls {_drawCalls.LastValue} · triangles {_triangles.LastValue / 1000}k" : "";
-            string battery100 = battery >= 0 ? $" · battery {battery * 100:0}% ({(_batteryStart - battery) * 100:+0;-0;0} since start)" : "";
+            string battery100 = battery >= 0 ? $" · battery {battery * 100:0}% ({(battery - _batteryStart) * 100:+0;−0;0} since start)" : "";
             string parts = PerfTimes.TakeReport(n);
             if (parts.Length > 0) parts = $" · CPU ms/frame [{parts}]";
             string line = $"{label}:{1000f * n / sum:0} fps avg · frame p95 {P(0.95):0.0} p99 {P(0.99):0.0} max {_frames[n - 1]:0} ms{cpuGpu}"
