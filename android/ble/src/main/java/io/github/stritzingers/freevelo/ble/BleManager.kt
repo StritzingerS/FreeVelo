@@ -53,10 +53,6 @@ class BleManager(
                         BluetoothProfile.STATE_DISCONNECTED -> onAudioDisconnected(device)
                     }
                 }
-                BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED -> {
-                    val device = intent.device() ?: return
-                    onAudioPlaying(device, intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothA2dp.STATE_PLAYING)
-                }
             }
         }
     }
@@ -65,6 +61,7 @@ class BleManager(
         when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
             BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                 scanning = false
+                audioDevices.clear()
                 connections.values.forEach { it.onBluetoothOff() }
             }
             BluetoothAdapter.STATE_ON -> connections.values.forEach { it.onBluetoothOn() }
@@ -74,17 +71,18 @@ class BleManager(
     // ------------------------------------------------------------------ Bluetooth headphones
 
     /**
-     * Bluetooth headphones share the phone's one radio with the sensors: streaming audio (A2DP) takes radio time
-     * at fixed slots, and the sensors' links get what is left. Seen with Shokz OpenRun Pro 2: the connections got
-     * better once the headphones were disconnected. The app cannot change that, but it says so in the log: when
-     * headphones connect or start playing, and next to every lost sensor connection.
+     * Bluetooth headphones share the phone's one radio with the sensors: audio takes radio time at fixed slots and
+     * the sensors' links get what is left. With a Tacx Neo on the short connection interval and Shokz OpenRun Pro 2
+     * headphones connected, the heart rate strap lost its connection and did not come back for over a minute; with
+     * the headphones off the connections were fine. While headphones are connected the trainer leaves that radio
+     * time free (see [GattConnection.onHeadphonesChanged]). Nothing is shown to the rider; the byte log notes it.
      */
-    private val audioDevices = mutableMapOf<String, String>()
-
-    /** Name of the headphones while they play (A2DP streaming), else null. */
-    private var audioPlaying: String? = null
+    private val audioDevices = mutableSetOf<String>()
 
     private var audioChecked = false
+
+    /** Bluetooth headphones (A2DP or LE Audio) are connected. */
+    private val headphonesConnected: Boolean get() = audioDevices.isNotEmpty()
 
     private fun Intent.device(): BluetoothDevice? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -94,33 +92,19 @@ class BleManager(
             getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         }
 
-    private fun nameOf(device: BluetoothDevice): String {
-        val name = try {
-            device.name
-        } catch (e: SecurityException) {
-            null
-        }
-        return name ?: device.address
-    }
-
     private fun onAudioConnected(device: BluetoothDevice) {
-        if (audioDevices.containsKey(device.address)) return
-        val name = nameOf(device)
-        audioDevices[device.address] = name
-        listener.onLog(null, "Bluetooth headphones $name connected (they share the radio with the sensors)")
+        val before = headphonesConnected
+        audioDevices.add(device.address)
+        if (!before) onHeadphonesChanged()
     }
 
     private fun onAudioDisconnected(device: BluetoothDevice) {
-        val name = audioDevices.remove(device.address) ?: return
-        if (audioPlaying == name) audioPlaying = null
-        listener.onLog(null, "Bluetooth headphones $name disconnected")
+        if (audioDevices.remove(device.address) && !headphonesConnected) onHeadphonesChanged()
     }
 
-    private fun onAudioPlaying(device: BluetoothDevice, playing: Boolean) {
-        val name = audioDevices[device.address] ?: nameOf(device)
-        if (playing == (audioPlaying == name)) return
-        audioPlaying = if (playing) name else null
-        listener.onLog(null, "Bluetooth headphones $name " + if (playing) "playing" else "stopped playing")
+    private fun onHeadphonesChanged() {
+        byteLog?.comment("headphones ${if (headphonesConnected) "connected" else "disconnected"}")
+        connections.values.forEach { it.onHeadphonesChanged() }
     }
 
     /** Headphones already connected when the first sensor connects (the broadcasts only report changes). */
@@ -133,13 +117,9 @@ class BleManager(
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     handler.post {
                         try {
-                            val a2dp = proxy as BluetoothA2dp
-                            for (d in a2dp.connectedDevices) {
-                                onAudioConnected(d)
-                                if (a2dp.isA2dpPlaying(d)) onAudioPlaying(d, true)
-                            }
+                            proxy.connectedDevices.forEach { onAudioConnected(it) }
                         } catch (e: SecurityException) {
-                            // no BLUETOOTH_CONNECT: nothing to report
+                            // no BLUETOOTH_CONNECT: treated as no headphones
                         }
                         a.closeProfileProxy(profile, proxy)
                     }
@@ -152,17 +132,9 @@ class BleManager(
         }
     }
 
-    /** What else uses the radio right now, added to a lost connection's message; null if nothing known. */
-    private fun radioNote(): String? = when {
-        audioPlaying != null -> "headphones $audioPlaying playing"
-        audioDevices.isNotEmpty() -> "headphones ${audioDevices.values.joinToString()} connected"
-        else -> null
-    }
-
     init {
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
-            addAction(BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED)
             addAction(ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -232,7 +204,7 @@ class BleManager(
             return
         }
         checkAudioOnce()
-        val connection = GattConnection(appContext, device, listener, byteLog, handler, ::radioNote)
+        val connection = GattConnection(appContext, device, listener, byteLog, handler) { headphonesConnected }
         connections[address] = connection
         connection.connect()
     }
