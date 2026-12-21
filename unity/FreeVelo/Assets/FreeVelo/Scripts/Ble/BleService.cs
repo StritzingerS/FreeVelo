@@ -365,6 +365,9 @@ namespace FreeVelo.Ble
         void IBleCallbacks.OnError(string address, string message) => _queue.Enqueue(() =>
             AddLog($"⚠ {(string.IsNullOrEmpty(address) ? string.Empty : NameOf(address) + ": ")}{message}"));
 
+        void IBleCallbacks.OnLog(string address, string message) => _queue.Enqueue(() =>
+            AddLog($"{(string.IsNullOrEmpty(address) ? string.Empty : NameOf(address) + ": ")}{message}"));
+
         private DeviceInfo GetOrAdd(string address)
         {
             if (!_devices.TryGetValue(address, out var d))
