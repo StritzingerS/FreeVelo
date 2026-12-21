@@ -9,7 +9,7 @@ if(NOT MSVC)
   message(FATAL_ERROR "FreeVeloBle needs MSVC (C++/WinRT)")
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static runtime: friends do not need the Visual C++ Redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

@@ -19,6 +19,7 @@
 //   L  message                     log line
 
 #include <windows.h>
+#include <combaseapi.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
