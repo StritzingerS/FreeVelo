@@ -29,6 +29,8 @@ internal class GattConnection(
     private val listener: BleListener,
     private val byteLog: ByteLog?,
     private val handler: Handler,
+    /** What else uses the phone's radio (Bluetooth headphones), for the lost-connection message. */
+    private val radioNote: () -> String? = { null },
 ) {
     private sealed class Op {
         data class Subscribe(val characteristic: BluetoothGattCharacteristic, val indicate: Boolean) : Op()
@@ -390,7 +392,8 @@ internal class GattConnection(
 
         listener.onConnectionStateChanged(address, ConnectionState.RECONNECTING)
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            listener.onError(address, "Connection lost (status $status), reconnecting")
+            val note = radioNote()?.let { " · $it" } ?: ""
+            listener.onError(address, "Connection lost (status $status), reconnecting$note")
         }
         scheduleReconnect()
     }
