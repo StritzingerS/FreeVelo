@@ -157,33 +157,35 @@ namespace FreeVelo.Ble
             string[] f = line.Split('\t');
             if (f.Length < 2) return;
             string address = f[1];
+            string a = f.Length > 2 ? f[2] : string.Empty;
+            string b = f.Length > 3 ? f[3] : string.Empty;
             switch (f[0])
             {
-                case "S" when f.Length >= 5:
-                    int.TryParse(f[3], out int rssi);
-                    _callbacks.OnScanResult(address, f[2], rssi, f[4]);
+                case "S":
+                    int.TryParse(b, out int rssi);
+                    _callbacks.OnScanResult(address, a, rssi, f.Length > 4 ? f[4] : string.Empty);
                     break;
-                case "C" when f.Length >= 3:
-                    _callbacks.OnConnectionState(address, f[2]);
+                case "C":
+                    _callbacks.OnConnectionState(address, a);
                     break;
-                case "R" when f.Length >= 3:
-                    _callbacks.OnReady(address, f[2]);
+                case "R":
+                    _callbacks.OnReady(address, a);
                     break;
-                case "D" when f.Length >= 4:
-                    Log(address, f[2], f.Length >= 5 && f[4] == "R" ? 'R' : 'N', f[3]);
-                    _callbacks.OnData(address, f[2], f[3]);
+                case "D":
+                    Log(address, a, f.Length > 4 && f[4] == "R" ? 'R' : 'N', b);
+                    _callbacks.OnData(address, a, b);
                     break;
-                case "W" when f.Length >= 4:
-                    Log(address, f[2], 'W', f[3]);
+                case "W":
+                    Log(address, a, 'W', b);
                     break;
-                case "F" when f.Length >= 3:
-                    _callbacks.OnWriteFailed(address, f[2]);
+                case "F":
+                    _callbacks.OnWriteFailed(address, a);
                     break;
-                case "E" when f.Length >= 3:
-                    _callbacks.OnError(address, f[2]);
+                case "E":
+                    _callbacks.OnError(address, a);
                     break;
-                case "L" when f.Length >= 3:
-                    Comment(address + " " + f[2]);
+                case "L":
+                    Comment(address + " " + a);
                     break;
             }
         }
