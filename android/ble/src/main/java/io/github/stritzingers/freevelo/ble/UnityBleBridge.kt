@@ -30,6 +30,9 @@ interface UnityBleListener {
     fun onWriteResult(address: String, characteristic: String, success: Boolean)
 
     fun onError(address: String, message: String)
+
+    /** A note for the app's log that is not an error. */
+    fun onLog(address: String, message: String)
 }
 
 /**
@@ -67,6 +70,15 @@ class UnityBleBridge(context: Context, private val unity: UnityBleListener, logD
 
         override fun onError(address: String?, message: String) =
             unity.onError(address ?: "", message)
+
+        override fun onLog(address: String?, message: String) {
+            // Newer than the other callbacks: a Unity build without it (older C# with this plugin) must not crash.
+            try {
+                unity.onLog(address ?: "", message)
+            } catch (t: Throwable) {
+                // ignored: the note is only for the log
+            }
+        }
     }, byteLog)
 
     /** Path of the byte log of this session ("" if logging is off). */

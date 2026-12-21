@@ -20,6 +20,9 @@ namespace FreeVelo.Ble
         void OnWriteFailed(string address, string characteristic);
 
         void OnError(string address, string message);
+
+        /// <summary>A note for the log that is not an error (e.g. how long a device took to set up).</summary>
+        void OnLog(string address, string message);
     }
 
     /// <summary>Platform BLE implementation: Android plugin on the phone, simulator in the editor.</summary>

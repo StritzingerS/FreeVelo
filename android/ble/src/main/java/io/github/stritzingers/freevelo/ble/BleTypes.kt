@@ -66,4 +66,7 @@ interface BleListener {
     fun onWriteResult(address: String, characteristic: UUID, success: Boolean) {}
 
     fun onError(address: String?, message: String) {}
+
+    /** A note for the app's log that is not an error (e.g. how long a device took to set up). */
+    fun onLog(address: String?, message: String) {}
 }

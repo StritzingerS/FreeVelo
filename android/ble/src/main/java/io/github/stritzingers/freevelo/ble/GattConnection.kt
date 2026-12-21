@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,6 +29,8 @@ internal class GattConnection(
     private val listener: BleListener,
     private val byteLog: ByteLog?,
     private val handler: Handler,
+    /** Bluetooth headphones are connected to the phone (they need radio time too). */
+    private val headphonesConnected: () -> Boolean = { false },
 ) {
     private sealed class Op {
         data class Subscribe(val characteristic: BluetoothGattCharacteristic, val indicate: Boolean) : Op()
@@ -47,6 +50,19 @@ internal class GattConnection(
     private var closed = false
     private var reconnectAttempts = 0
     private var services: Set<UUID> = emptySet()
+
+    /** A trainer (FTMS or Tacx FE-C): keeps the short connection interval after the set-up (see [wantedPriority]). */
+    private var isTrainer = false
+
+    /** Discovery and subscriptions of the current link are done. */
+    private var setUpDone = false
+
+    /** The connection priority Android accepted on the current link; null: none asked for yet. */
+    private var priority: Int? = null
+
+    /** When the link came up and when its services were known ([SystemClock.elapsedRealtime]), for the set-up times. */
+    private var connectedAtMs = 0L
+    private var discoveredAtMs = 0L
 
     /** Failed attempts to start [current] (the stack was still busy). */
     private var startFailures = 0
@@ -176,6 +192,7 @@ internal class GattConnection(
             }
             is Op.Read -> g.readCharacteristic(op.characteristic)
             Op.Ready -> {
+                onSetUpDone(g)
                 listener.onConnectionStateChanged(address, ConnectionState.READY)
                 listener.onReady(address, services)
                 current = null
@@ -278,8 +295,11 @@ internal class GattConnection(
     private fun setUp(g: BluetoothGatt) {
         val characteristics = g.services.flatMap { it.characteristics }
         services = g.services.map { it.uuid }.toSet()
+        discoveredAtMs = SystemClock.elapsedRealtime()
         byteLog?.comment(describeGatt(g))
-        if (GattUuids.FITNESS_MACHINE_SERVICE in services || GattUuids.TACX_FEC_SERVICE in services) requestHighPriority(g)
+        isTrainer = GattUuids.FITNESS_MACHINE_SERVICE in services || GattUuids.TACX_FEC_SERVICE in services
+        // Refused when the link came up (a parameter update still running, say): asked once more.
+        applyPriority(g)
 
         for (uuid in GattUuids.SUBSCRIBE) {
             val ch = characteristics.firstOrNull { it.uuid == uuid } ?: continue
@@ -320,16 +340,57 @@ internal class GattConnection(
     }
 
     /**
-     * A trainer gets the short connection interval (7.5–15 ms instead of Android's default 30–50 ms): it sends 10+
-     * notifications a second (FE-C, Cycling Power and Zwift data on a Neo) and takes every command. With more
-     * chances per second a link with interference catches up instead of falling seconds behind (seen on a Neo:
-     * 2–12 s between notifications for a minute and a half). Costs a little battery on phone and trainer; heart
-     * rate straps and controllers stay on the default. Asked again after every reconnect (Android forgets it).
+     * Every link starts on the short connection interval (7.5–15 ms instead of Android's default 30–50 ms): service
+     * discovery and the subscriptions are a hundred or more request/answer pairs, each waiting for the next
+     * connection event. A Tacx Neo with its many services took 17 s from CONNECTED to READY on the default interval
+     * (a heart rate strap 2 s); the "set up in" line in the app's log shows the times now. Asked for before discovery,
+     * after every reconnect (Android forgets it).
+     *
+     * After the set-up a trainer keeps it: it sends 10+ notifications a second (FE-C, Cycling Power and Zwift data on
+     * a Neo) and takes every command; with more chances per second a link with interference catches up instead of
+     * falling seconds behind (seen on a Neo: 2–12 s between notifications for a minute and a half). Heart rate straps
+     * and controllers go back to the default: they send once a second.
+     *
+     * Except while Bluetooth headphones are connected: audio takes radio time at fixed slots, and a trainer holding a
+     * connection event every 7.5–15 ms on top of that left the heart rate strap too little (lost connection, not back
+     * for over a minute, fine with the headphones off). Then the trainer goes to the default interval too, which
+     * still carries its data easily (several packets per connection event), and back when the headphones are gone.
      */
-    private fun requestHighPriority(g: BluetoothGatt) {
-        val ok = g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-        logLink(if (ok) "high connection priority requested" else "high connection priority refused")
+    private fun wantedPriority(): Int = when {
+        !setUpDone -> BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        isTrainer && !headphonesConnected() -> BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        else -> BluetoothGatt.CONNECTION_PRIORITY_BALANCED
     }
+
+    /** Asks Android for [wantedPriority] if the link is not on it yet. */
+    private fun applyPriority(g: BluetoothGatt) {
+        val wanted = wantedPriority()
+        if (wanted == priority) return
+        val ok = g.requestConnectionPriority(wanted)
+        val name = if (wanted == BluetoothGatt.CONNECTION_PRIORITY_HIGH) "high" else "balanced"
+        logLink(if (ok) "$name connection priority requested" else "$name connection priority refused")
+        if (ok) priority = wanted
+    }
+
+    /** Bluetooth headphones connected or disconnected: the trainer's link gives up or takes back its radio time. */
+    fun onHeadphonesChanged() {
+        val g = gatt ?: return
+        if (setUpDone) applyPriority(g)
+    }
+
+    /** The set-up is done: the priority for riding, and the set-up times in the app's log. */
+    private fun onSetUpDone(g: BluetoothGatt) {
+        setUpDone = true
+        applyPriority(g)
+        val now = SystemClock.elapsedRealtime()
+        val discovery = seconds(discoveredAtMs - connectedAtMs)
+        val total = seconds(now - connectedAtMs)
+        val message = "set up in $total s (services $discovery s, ${services.size} services)"
+        logLink(message)
+        listener.onLog(address, message)
+    }
+
+    private fun seconds(ms: Long): String = "%.1f".format(Locale.ROOT, ms / 1000.0)
 
     /** A timestamped note about the link in the byte log (the comment lines have no time column). */
     private fun logLink(text: String) {
@@ -344,6 +405,7 @@ internal class GattConnection(
         queue.clear()
         current = null
         timeoutsInARow = 0
+        setUpDone = false
         g.close()
         if (gatt === g) gatt = null
         if (closed) return
@@ -376,7 +438,13 @@ internal class GattConnection(
                 }
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     reconnectAttempts = 0
+                    connectedAtMs = SystemClock.elapsedRealtime()
+                    discoveredAtMs = connectedAtMs
+                    setUpDone = false
+                    priority = null
                     listener.onConnectionStateChanged(address, ConnectionState.CONNECTED)
+                    // Fast interval for the set-up (see wantedPriority); the update is done before discovery starts.
+                    applyPriority(g)
                     // Short delay improves discovery reliability on some phones.
                     handler.postDelayed(discover, DISCOVERY_DELAY_MS)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
