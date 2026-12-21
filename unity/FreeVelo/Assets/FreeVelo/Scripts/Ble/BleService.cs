@@ -134,6 +134,8 @@ namespace FreeVelo.Ble
 
 #if UNITY_ANDROID && !UNITY_EDITOR
             _backend = new AndroidBleBackend();
+#elif UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            _backend = new WindowsBleBackend();
 #else
             _backend = new SimulatedBleBackend();
 #endif

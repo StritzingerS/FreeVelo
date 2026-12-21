@@ -22,7 +22,7 @@ namespace FreeVelo.Ble
         void OnError(string address, string message);
     }
 
-    /// <summary>Platform BLE implementation: Android plugin on the phone, simulator in the editor.</summary>
+    /// <summary>Platform BLE implementation: Android plugin on the phone, FreeVeloBle.dll on Windows, simulator in the editor.</summary>
     public interface IBleBackend : IDisposable
     {
         string Name { get; }

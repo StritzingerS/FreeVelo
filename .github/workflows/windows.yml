@@ -1,0 +1,164 @@
+name: Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ble-plugin:
+    name: Windows BLE plugin (FreeVeloBle.dll)
+    runs-on: windows-latest
+    permissions:
+      contents: write # publish the DLL as a pre-release
+    concurrency:
+      group: ble-windows-release
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          cmake -S windows/ble -B windows/ble/build -A x64
+          cmake --build windows/ble/build --config Release
+
+      - name: Exports and dependencies
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          & $dumpbin /nologo /exports windows/ble/build/Release/FreeVeloBle.dll
+          & $dumpbin /nologo /dependents windows/ble/build/Release/FreeVeloBle.dll
+
+      - name: Smoke test (load the DLL, start and stop; the runner has no Bluetooth adapter)
+        shell: pwsh
+        run: |
+          $dir = Resolve-Path windows/ble/build/Release
+          $env:PATH = "$dir;$env:PATH"
+          Add-Type -TypeDefinition @"
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class FvBle {
+            [DllImport("FreeVeloBle.dll")] public static extern int fvble_version();
+            [DllImport("FreeVeloBle.dll")] public static extern int fvble_init();
+            [DllImport("FreeVeloBle.dll", CharSet = CharSet.Unicode)] public static extern int fvble_poll(StringBuilder b, int c);
+            [DllImport("FreeVeloBle.dll", CharSet = CharSet.Unicode)] public static extern void fvble_connect(string a);
+            [DllImport("FreeVeloBle.dll", CharSet = CharSet.Unicode)] public static extern void fvble_disconnect(string a);
+            [DllImport("FreeVeloBle.dll")] public static extern void fvble_shutdown();
+          }
+          "@
+          "version: $([FvBle]::fvble_version())"
+          "init: $([FvBle]::fvble_init()) (0 ok, 1 no adapter, 2 no LE, 3 off)"
+          [FvBle]::fvble_connect("not an address")
+          $sb = New-Object System.Text.StringBuilder 1024
+          while ([FvBle]::fvble_poll($sb, $sb.Capacity) -gt 0) { "event: $($sb.ToString())" }
+          [FvBle]::fvble_shutdown()
+          "shutdown ok"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FreeVeloBle
+          path: windows/ble/build/Release/FreeVeloBle.dll
+          retention-days: 30
+
+      # Downloaded by the Unity editor script FreeVeloWindowsPlugins (menu FreeVelo → Update Windows plugin):
+      # https://github.com/StritzingerS/FreeVelo/releases/download/ble-windows-latest/FreeVeloBle.dll
+      - name: Publish Windows BLE plugin "ble-windows-latest"
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ble-windows-latest --yes --cleanup-tag || true
+          gh release create ble-windows-latest windows/ble/build/Release/FreeVeloBle.dll \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Windows BLE plugin for Unity – build ${GITHUB_RUN_NUMBER}" \
+            --notes "FreeVeloBle.dll from \`${GITHUB_REF_NAME}\` (${GITHUB_SHA::7}). Downloaded automatically by the Unity project (menu FreeVelo → Update Windows plugin)."
+
+  app:
+    name: Windows app (Unity)
+    needs: ble-plugin
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # publish the app as a pre-release
+    concurrency:
+      group: windows-app-release
+    env:
+      # Repository secrets, see docs/WINDOWS.md. Without them this job only prints a note.
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    steps:
+      - name: Unity license
+        id: license
+        run: |
+          if [ -n "$UNITY_LICENSE" ] && [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows app not built::Add the repository secrets UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD (docs/WINDOWS.md)."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.license.outputs.ok == 'true'
+
+      - name: Free disk space (the Unity image is large)
+        if: steps.license.outputs.ok == 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/download-artifact@v7
+        if: steps.license.outputs.ok == 'true'
+        with:
+          name: FreeVeloBle
+          path: unity/FreeVelo/Assets/Plugins/x86_64
+
+      - uses: actions/cache@v4
+        if: steps.license.outputs.ok == 'true'
+        with:
+          path: unity/FreeVelo/Library
+          key: unity-library-windows-${{ hashFiles('unity/FreeVelo/Packages/packages-lock.json', 'unity/FreeVelo/ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: unity-library-windows-
+
+      - uses: game-ci/unity-builder@v4
+        if: steps.license.outputs.ok == 'true'
+        with:
+          projectPath: unity/FreeVelo
+          targetPlatform: StandaloneWindows64
+          buildMethod: FreeVelo.EditorTools.FreeVeloBuild.BuildWindows
+          buildName: FreeVelo
+          buildsPath: build
+          versioning: None
+
+      - name: Zip
+        if: steps.license.outputs.ok == 'true'
+        run: |
+          sudo chown -R "$USER" build
+          cd build/StandaloneWindows64
+          rm -rf ./*_BurstDebugInformation_DoNotShip ./*_BackUpThisFolder_ButDontShipItWithYourGame
+          test -f FreeVelo.exe && test -f FreeVelo_Data/Plugins/x86_64/FreeVeloBle.dll
+          zip -qr "$GITHUB_WORKSPACE/FreeVelo-Windows.zip" .
+          ls -la "$GITHUB_WORKSPACE/FreeVelo-Windows.zip"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.license.outputs.ok == 'true'
+        with:
+          name: FreeVelo-Windows-${{ github.run_number }}
+          path: FreeVelo-Windows.zip
+          retention-days: 30
+
+      # Rolling pre-release with a fixed download link (builds of main and manual runs):
+      # https://github.com/StritzingerS/FreeVelo/releases/download/windows-latest/FreeVelo-Windows.zip
+      - name: Publish pre-release "windows-latest"
+        if: steps.license.outputs.ok == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete windows-latest --yes --cleanup-tag || true
+          gh release create windows-latest FreeVelo-Windows.zip \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "FreeVelo for Windows – build ${GITHUB_RUN_NUMBER}" \
+            --notes "Windows build ${GITHUB_RUN_NUMBER} from \`${GITHUB_REF_NAME}\` (${GITHUB_SHA::7}). Unzip and start FreeVelo.exe. Install guide: docs/WINDOWS.md"

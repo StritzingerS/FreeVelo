@@ -62,6 +62,14 @@ unity/**/[Aa]ssets/[Pp]lugins/[Ff]ree[Vv]elo/*.pdb
 unity/**/[Aa]ssets/[Pp]lugins/[Aa]ndroid/freevelo-ble.aar*
 unity/**/[Aa]ssets/[Pp]lugins/[Aa]ndroid/kotlin-stdlib-*.jar*
 
+# Windows Bluetooth plugin downloaded by the Unity editor script (menu FreeVelo → Update Windows plugin)
+unity/**/[Aa]ssets/[Pp]lugins/x86_64/
+unity/**/[Aa]ssets/[Pp]lugins/x86_64.meta
+
+# Native Windows plugin build output
+windows/**/build/
+windows/**/out/
+
 # Local-only Unity content (Asset Store models etc. – must not be pushed to the public repository)
 unity/**/[Aa]ssets/FreeVeloLocal/
 unity/**/[Aa]ssets/FreeVeloLocal.meta

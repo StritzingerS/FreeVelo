@@ -8,7 +8,8 @@ namespace FreeVelo.App
 {
     /// <summary>
     /// Keeps a ride alive on Android: starts the RideService foreground service (ongoing notification with ride
-    /// clock, Bluetooth and CPU stay awake) and keeps the screen on. No-op in the editor.
+    /// clock, Bluetooth and CPU stay awake) and keeps the screen on. On Windows: neither screen nor PC go to sleep.
+    /// No-op in the editor.
     /// </summary>
     public static class RideKeepAlive
     {
@@ -21,6 +22,9 @@ namespace FreeVelo.App
         public static void Start(string title, string text)
         {
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            WindowsNative.KeepAwake(true);
+#endif
             _title = title;
             _lastText = text;
             _startedAtMillis = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -39,6 +43,9 @@ namespace FreeVelo.App
         public static void Stop()
         {
             Screen.sleepTimeout = SleepTimeout.SystemSetting;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            WindowsNative.KeepAwake(false);
+#endif
             if (_title == null) return;
             _title = null;
             Call("stop");

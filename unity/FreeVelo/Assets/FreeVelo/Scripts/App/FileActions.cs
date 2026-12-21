@@ -5,7 +5,8 @@ using UnityEngine;
 namespace FreeVelo.App
 {
     /// <summary>
-    /// Share / save files (Android share sheet and Downloads; in the editor: show in Explorer).
+    /// Share / save files (Android share sheet and Downloads; Windows: Explorer, Downloads and "save as" dialog;
+    /// in the editor: show in Explorer).
     /// Both return a message for the user, including the reason when something fails.
     /// </summary>
     public static class FileActions
@@ -28,6 +29,9 @@ namespace FreeVelo.App
                 return null;
 #elif UNITY_EDITOR
                 UnityEditor.EditorUtility.RevealInFinder(path);
+                return path;
+#elif UNITY_STANDALONE_WIN
+                WindowsNative.ShowInExplorer(path);
                 return path;
 #else
                 return path;
@@ -58,6 +62,9 @@ namespace FreeVelo.App
                         activity.Call("startActivity", chooser);
                     }
                 }
+#elif !UNITY_EDITOR
+                // No share sheet on the desktop: the text goes to the clipboard.
+                GUIUtility.systemCopyBuffer = text;
 #endif
                 return null;
             }
@@ -87,6 +94,12 @@ namespace FreeVelo.App
 #elif UNITY_EDITOR
                 UnityEditor.EditorUtility.RevealInFinder(path);
                 return path;
+#elif UNITY_STANDALONE_WIN
+                string folder = Path.Combine(WindowsNative.Downloads(), "FreeVelo");
+                Directory.CreateDirectory(folder);
+                string target = Path.Combine(folder, Path.GetFileName(path));
+                File.Copy(path, target, true);
+                return "✓ " + target;
 #else
                 return path;
 #endif
@@ -118,6 +131,11 @@ namespace FreeVelo.App
 #elif UNITY_EDITOR
                 UnityEditor.EditorUtility.RevealInFinder(path);
                 return null;
+#elif UNITY_STANDALONE_WIN
+                string target = WindowsNative.SaveFile(null, Path.GetFileName(path), WindowsNative.Downloads());
+                if (string.IsNullOrEmpty(target)) return null;
+                File.Copy(path, target, true);
+                return "✓ " + target;
 #else
                 return path;
 #endif

@@ -90,7 +90,7 @@ namespace FreeVelo.App
             LastMessage = sb.ToString();
         }
 
-        /// <summary>Opens the file picker (Android) or a file dialog (editor) to import workouts.</summary>
+        /// <summary>Opens the file picker (Android) or a file dialog (editor, Windows) to import workouts.</summary>
         public static void PickFiles()
         {
             Directory.CreateDirectory(ImportFolder);
@@ -109,6 +109,10 @@ namespace FreeVelo.App
                     File.Copy(path, Path.Combine(ImportFolder, Path.GetFileName(path)), true);
                     ProcessImports();
                 }
+#elif UNITY_STANDALONE_WIN
+                var paths = WindowsNative.OpenFiles(null, "Workouts, backups (*.zwo, *.erg, *.mrc, *.zip)|*.zwo;*.erg;*.mrc;*.zip|All files|*.*", multiple: true);
+                foreach (string path in paths) File.Copy(path, Path.Combine(ImportFolder, Path.GetFileName(path)), true);
+                if (paths.Count > 0) ProcessImports();
 #endif
             }
             catch (Exception e)

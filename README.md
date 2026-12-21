@@ -7,7 +7,7 @@ Source-available indoor cycling training app for small groups of friends – fre
 - Stylized 3D world, procedural routes and GPX import (real surface & vegetation from OpenStreetMap)
 - Smart trainers via BLE FTMS (Tacx Neo 2, Wahoo Kickr), power meters, heart rate monitors, Zwift Click/Play
 - Strava auto upload, FIT export
-- Android first, later iOS & Windows · German & English
+- Android first, Windows build in progress ([docs/WINDOWS.md](docs/WINDOWS.md)), later iOS / macOS · German & English
 
 **Status:** phase 1 (solo training) and phase 2 (server & riding together, Strava) complete, phase 3 next – see [docs/PHASE1.md](docs/PHASE1.md), [docs/PHASE2.md](docs/PHASE2.md), [docs/PHASE3.md](docs/PHASE3.md). Concept: [docs/CONCEPT.md](docs/CONCEPT.md), testing: [docs/TESTING.md](docs/TESTING.md), Unity setup: [docs/UNITY_SETUP.md](docs/UNITY_SETUP.md), server: [docs/SERVER.md](docs/SERVER.md) (hosting: [Render](docs/RENDER.md), [Oracle](docs/ORACLE.md)).
 
@@ -21,6 +21,7 @@ Source-available indoor cycling training app for small groups of friends – fre
 | `tests/` | xUnit tests |
 | `android/ble` | Kotlin Bluetooth LE library (scan, connect, GATT queue, byte log) – later the Unity plugin |
 | `android/testapp` | Native Android test app for trainers and sensors |
+| `windows/ble` | Native Bluetooth LE plugin for the Windows app (C++/WinRT, `FreeVeloBle.dll`) |
 | `docs/` | Concept and testing guide |
 
 ## Tech
