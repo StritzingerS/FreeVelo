@@ -455,9 +455,10 @@ namespace FreeVelo.Core.Plans
         /// <summary>
         /// Same, plus rule 8: <paramref name="weeklyRamps"/> (CTL change per week, newest first, see
         /// <see cref="TrainingLoad.WeeklyRamps"/>) above <see cref="MaxRampPerWeek"/> for <see cref="RampWeeks"/> weeks
-        /// → the next 7 days become a recovery week.
+        /// → the next 7 days become a recovery week. <paramref name="formReliable"/> = false holds rule 4 back while the
+        /// history is too short for the form to mean anything (<see cref="TrainingLoad.IsFormReliable"/>).
         /// </summary>
-        public static bool Update(TrainingPlan plan, DateTime today, double formToday, IReadOnlyList<double>? weeklyRamps)
+        public static bool Update(TrainingPlan plan, DateTime today, double formToday, IReadOnlyList<double>? weeklyRamps, bool formReliable = true)
         {
             today = today.Date;
             bool changed = false;
@@ -498,7 +499,7 @@ namespace FreeVelo.Core.Plans
             }
 
             // Rule 4: very tired → the next hard session today/tomorrow becomes a recovery ride.
-            if (formToday < FormLimit)
+            if (formReliable && formToday < FormLimit)
             {
                 var next = plan.Next(today);
                 if (next != null && next.Date <= today.AddDays(1) && next.Kind != SessionKind.Recovery && next.note != NoteRecovery)
