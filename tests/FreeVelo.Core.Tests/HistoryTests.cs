@@ -33,6 +33,29 @@ public class HistoryTests
         Assert.Equal(0, summary.powerCurve[^1]); // no 60-minute value in a 10-minute ride
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(120)]
+    [InlineData(1200)]
+    public void APauseDoesNotLowerTheTrainingLoad(int pauseS)
+    {
+        // One hour at 200 W with a pause in the middle, FTP 250: IF 0.8, 64 TSS, in the history as in the FIT file.
+        var start = new DateTime(2026, 12, 22, 8, 0, 0, DateTimeKind.Utc);
+        var ride = new RideRecording(start, "Pause");
+        for (int i = 0; i < 3600; i++) ride.Add(new RideSample(start.AddSeconds(i + 1 + (i >= 1800 ? pauseS : 0)), 200, 130, 88, 8, 8.0 * i, 100, null));
+
+        var info = FitActivityWriter.SessionInfo(ride, 250);
+        var record = RideAnalysis.FromFit("pause.fit", FitActivityWriter.Write(ride, info), 250);
+        Assert.Equal((3600, 200), (record.durationS, record.normalizedPowerW));
+        Assert.Equal(64.0, record.tss, 1);
+        Assert.Equal(info.TrainingStressScore!.Value, record.tss, 1);
+
+        // A best effort still does not span the pause.
+        int best60Min = record.powerCurve[^1];
+        if (pauseS == 0) Assert.Equal(200, best60Min);
+        else Assert.True(best60Min < 200);
+    }
+
     [Fact]
     public void ImportsTheRealRampTest()
     {
