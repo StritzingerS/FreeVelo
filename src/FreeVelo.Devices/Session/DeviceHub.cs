@@ -173,12 +173,15 @@ namespace FreeVelo.Devices.Session
         private bool _simScale = true;
 
         // Virtual shifting in the trainer (Zwift protocol)
-        private double? _gearFactor;
+        private double? _gearRatio;
         private double _gearSent = double.NaN;
         private bool _shiftHandshakeSent;
         private bool _shiftGradeSent;
         private bool _shiftWasUsed;
-        private double _gearCorrection = 1;
+        private bool _gearCorrected;
+
+        /// <summary>What is known about the shifting of the connected trainer if it is a Tacx (null for others).</summary>
+        private NeoShifting? _neo;
 
         private sealed class ControllerLink
         {
@@ -318,7 +321,11 @@ namespace FreeVelo.Devices.Session
                 _shiftHandshakeSent = false;
                 _shiftGradeSent = false;
                 _gearSent = double.NaN;
-                if (TrainerSupportsShifting) Log?.Invoke($"{address}: trainer supports virtual shifting");
+                if (TrainerSupportsShifting)
+                {
+                    Log?.Invoke($"{address}: trainer supports virtual shifting");
+                    if (set.Contains(TacxFec.Service)) _neo ??= new NeoShifting();
+                }
             }
         }
 
@@ -327,14 +334,35 @@ namespace FreeVelo.Devices.Session
             TrainerAddress != null && _services.TryGetValue(TrainerAddress, out var s) && ZwiftTrainer.SupportsShifting(s, FtmsService, TacxFec.Service);
 
         /// <summary>Virtual gears are being done by the trainer itself right now (SIM mode with a gear set).</summary>
-        public bool UsesTrainerShifting => TrainerSupportsShifting && _gearFactor.HasValue && !_ergMode;
+        public bool UsesTrainerShifting => TrainerSupportsShifting && _gearRatio.HasValue && !_ergMode;
 
         /// <summary>
-        /// Virtual gear for trainers with built-in shifting: virtual ratio / ratio of the gear the bike is in (null =
-        /// no virtual gears). With such a trainer, SIM mode then sends the plain road and this gear, and the trainer
-        /// works out the resistance; other trainers ignore it (the app adjusts the grade instead).
+        /// Virtual gear for trainers with built-in shifting, chainring ÷ cog (null = no virtual gears). With such a
+        /// trainer, SIM mode then sends the plain road and this gear, and the trainer works out the resistance; other
+        /// trainers ignore it (the app adjusts the grade instead).
         /// </summary>
-        public void SetVirtualGear(double? gearFactor) => _gearFactor = gearFactor;
+        public void SetVirtualGear(double? ratio) => _gearRatio = ratio;
+
+        /// <summary>
+        /// The gear the chain is in (chainring ÷ cog) as read from the trainer, or remembered from an earlier ride; null
+        /// while not known or if the trainer doesn't show it.
+        /// </summary>
+        public double? ChainGear => _neo?.ChainGear;
+
+        /// <summary>How far the trainer's virtual gears go depends on the gear of the bike (Tacx).</summary>
+        public bool HasVirtualGearLimit => _neo != null;
+
+        /// <summary><see cref="ChainGear"/> was read from the trainer since it was connected.</summary>
+        public bool IsChainGearMeasured => _neo != null && _neo.IsChainGearMeasured;
+
+        /// <summary>The hardest virtual gear the trainer can do with the chain where it is; null = no limit known.</summary>
+        public double? HardestVirtualGear => _neo?.HardestGear;
+
+        /// <summary>Starts from the chain gear of an earlier ride until the trainer shows the present one.</summary>
+        public void RememberChainGear(double chainGear) => _neo?.Remember(chainGear);
+
+        /// <summary>The chain gear was read for the first time or changed (address of the trainer, chainring ÷ cog).</summary>
+        public event Action<string, double>? ChainGearChanged;
 
         /// <summary>A device disconnected (it may reconnect automatically and call <see cref="OnReady"/> again).</summary>
         public void OnDisconnected(string address)
@@ -358,6 +386,7 @@ namespace FreeVelo.Devices.Session
                 _ftmsControlRequested = false;
                 _ftmsTrainingStatus = null;
                 _trainerCadenceFilter.Reset();
+                _neo?.OnDisconnected();
             }
         }
 
@@ -372,6 +401,7 @@ namespace FreeVelo.Devices.Session
                 TrainerAddress = null;
                 TrainerProtocol = TrainerProtocol.None;
                 _trainerReady = false;
+                _neo = null;
             }
 
             if (PowerMeterAddress == address) PowerMeterAddress = null;
@@ -381,6 +411,7 @@ namespace FreeVelo.Devices.Session
         private void SetTrainer(string address, TrainerProtocol protocol)
         {
             if (PowerMeterAddress == address) PowerMeterAddress = null;
+            if (TrainerAddress != address) _neo = null;
             TrainerAddress = address;
             TrainerProtocol = protocol;
             Log?.Invoke($"{address}: trainer ({protocol})");
@@ -426,14 +457,14 @@ namespace FreeVelo.Devices.Session
             else if (characteristic == IndoorBikeDataChar && IndoorBikeData.TryParse(data, out var ibd) && ibd != null)
             {
                 if (ibd.PowerW.HasValue) _trainerPowerValue = (_protocolPowerMs = now, ibd.PowerW.Value);
-                if (ibd.CadenceRpm.HasValue) _trainerCadence = (_protocolCadenceMs = now, _trainerCadenceFilter.Next(now, ibd.CadenceRpm.Value, ibd.PowerW));
+                if (ibd.CadenceRpm.HasValue) OnTrainerCadence(_protocolCadenceMs = now, ibd.CadenceRpm.Value, ibd.PowerW);
                 if (ibd.SpeedKmh.HasValue) _trainerSpeed = (now, ibd.SpeedKmh.Value);
                 if (ibd.HeartRateBpm.HasValue && ibd.HeartRateBpm > 0) _trainerHeartRate = (now, ibd.HeartRateBpm.Value);
             }
             else if (characteristic == TacxFec.RxCharacteristic && FecData.TryParse(data, out var fec) && fec != null)
             {
                 if (fec.PowerW.HasValue) _trainerPowerValue = (_protocolPowerMs = now, fec.PowerW.Value);
-                if (fec.CadenceRpm.HasValue) _trainerCadence = (_protocolCadenceMs = now, _trainerCadenceFilter.Next(now, fec.CadenceRpm.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs)));
+                if (fec.CadenceRpm.HasValue) OnTrainerCadence(_protocolCadenceMs = now, fec.CadenceRpm.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs));
                 if (fec.SpeedKmh.HasValue) _trainerSpeed = (now, fec.SpeedKmh.Value);
                 if (fec.HeartRateBpm.HasValue) _trainerHeartRate = (now, fec.HeartRateBpm.Value);
                 if (fec.Page == 0x19 && fec.TrainerStatus.HasFlag(FecTrainerStatus.UserConfigurationRequired))
@@ -479,7 +510,13 @@ namespace FreeVelo.Devices.Session
                     if (TrainerProtocol == TrainerProtocol.None || now - _protocolPowerMs > ProtocolPreferredMs) _trainerPowerValue = (now, cps.PowerW);
                     if (cadence.HasValue && now - _protocolCadenceMs > ProtocolPreferredMs)
                     {
-                        _trainerCadence = (now, _trainerCadenceFilter.Next(now, cadence.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs)));
+                        OnTrainerCadence(now, cadence.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs));
+                    }
+
+                    if (_neo != null && _neo.OnCyclingPower(now, cps, Value(_trainerCadence, now)))
+                    {
+                        Log?.Invoke(FormattableString.Invariant($"Chain gear {_neo.ChainGear:0.00}: virtual gears up to {_neo.HardestGear:0.00} possible"));
+                        ChainGearChanged?.Invoke(address, _neo.ChainGear!.Value);
                     }
                 }
                 else
@@ -504,13 +541,12 @@ namespace FreeVelo.Devices.Session
             }
 
             UpdateLive(now);
+        }
 
-            // A cadence glitch starting or ending changes the gear the trainer needs (see TickTrainerShifting): sent
-            // right away, as a corrected gear left on a moment too long feels like a kick in the pedals.
-            if (isTrainer && _trainerReady && UsesTrainerShifting && _shiftGradeSent && _trainerCadenceFilter.Correction != _gearCorrection)
-            {
-                TickTrainerShifting(address, now);
-            }
+        private void OnTrainerCadence(long now, double rpm, int? powerW)
+        {
+            _trainerCadence = (now, _trainerCadenceFilter.Next(now, rpm, powerW));
+            _neo?.OnCadence(now, rpm, powerW ?? 0);
         }
 
         /// <summary>Combined live values (updated by <see cref="OnData"/> and <see cref="Tick"/>).</summary>
@@ -655,7 +691,7 @@ namespace FreeVelo.Devices.Session
         private void TickErg(string trainer, long now, double dt)
         {
             // From the trainer's own virtual shifting to ERG: back to the neutral gear first, so no gear lingers.
-            ResetTrainerGear(trainer);
+            ResetTrainerGear(trainer, now);
 
             // Low-cadence protection against the "ERG death spiral".
             double? cadence = Live.CadenceRpm;
@@ -788,7 +824,7 @@ namespace FreeVelo.Devices.Session
             }
 
             // Virtual gears switched off: back to the neutral ratio, so the trainer's own gear doesn't linger.
-            ResetTrainerGear(trainer);
+            ResetTrainerGear(trainer, now);
 
             double grade = Math.Round(_simScale ? _simGrade * Math.Max(0, Math.Min(1, TrainerDifficulty)) : _simGrade, 1);
             bool changed = double.IsNaN(_simSentGrade) || Math.Abs(grade - _simSentGrade) >= 0.1;
@@ -819,10 +855,11 @@ namespace FreeVelo.Devices.Session
         private void TickTrainerShifting(string trainer, long now)
         {
             _shiftWasUsed = true;
+            double ratio = _neo?.Shift(now, _gearRatio!.Value) ?? _gearRatio!.Value;
             if (!_shiftHandshakeSent)
             {
                 _shiftHandshakeSent = Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Handshake, "Zwift trainer handshake")
-                    && Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Physical((uint)Math.Round(10000 * ZwiftTrainer.ReferenceRatio), 8, RiderWeightKg), null);
+                    && Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Physical(ratio, 8, RiderWeightKg), null);
                 if (!_shiftHandshakeSent) return;
                 _resendNeeded = true;
             }
@@ -840,35 +877,35 @@ namespace FreeVelo.Devices.Session
                 }
             }
 
-            // The trainer works out the speed from its own cadence and the gear: while it reports a fraction of the real
-            // cadence (Neo glitch) it would think the rider freewheels and drop the resistance, so the gear makes up for it.
-            double correction = Fresh(_trainerCadence, now, TrainerStaleAfterMs) ? _trainerCadenceFilter.Correction : 1;
-            if ((correction > 1) != (_gearCorrection > 1))
+            double correction = _neo?.Correction ?? 1;
+            if ((correction > 1) != _gearCorrected)
             {
-                Log?.Invoke(correction > 1
-                    ? $"Trainer reports {1 / correction:0%} of the cadence: gear ×{correction:0.00} so the resistance stays"
-                    : "Trainer cadence back: gear as chosen");
+                _gearCorrected = correction > 1;
+                Log?.Invoke(_gearCorrected
+                    ? FormattableString.Invariant($"Trainer misread the cadence: gear ×{correction:0.00} so the resistance stays")
+                    : "Gear as chosen again");
             }
 
-            _gearCorrection = correction;
-
             // Gears only take effect once a grade has been sent; a shift goes out right away (no rate limit).
-            double factor = Math.Round(_gearFactor!.Value * correction, 4);
-            if (_shiftGradeSent && (_resendNeeded || double.IsNaN(_gearSent) || Math.Abs(factor - _gearSent) > 1e-4))
+            if (_shiftGradeSent && (_resendNeeded || double.IsNaN(_gearSent) || Math.Abs(ratio - _gearSent) > 1e-4))
             {
-                if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(factor), null)
+                if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(ratio), null)
                     && Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.ConfirmGear, null))
                 {
-                    _gearSent = factor;
+                    _gearSent = ratio;
                 }
             }
         }
 
-        /// <summary>After the trainer's own virtual shifting was used: its gear back to neutral (once).</summary>
-        private void ResetTrainerGear(string trainer)
+        /// <summary>
+        /// After the trainer's own virtual shifting was used (once): its gear back to neutral, and into the log what it
+        /// really did in each gear.
+        /// </summary>
+        private void ResetTrainerGear(string trainer, long now)
         {
+            if (_neo?.Stop(now) is string check) Log?.Invoke("Gear check " + check);
             if (!_shiftWasUsed || !TrainerSupportsShifting || !_shiftHandshakeSent) return;
-            if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(1.0), "Zwift gear neutral"))
+            if (Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Gear(ChainGear ?? ZwiftTrainer.NeutralRatio), "Zwift gear neutral"))
             {
                 _shiftWasUsed = false;
                 _gearSent = double.NaN;

@@ -21,6 +21,46 @@ public class VirtualGearTests
     }
 
     [Fact]
+    public void GearsSpreadUpToWhatTheTrainerCanDo()
+    {
+        // Tacx Neo with the chain on 28×15: nothing above 4.2 – instead of six dead gears, 24 closer ones.
+        var gears = new VirtualGears();
+        gears.Set(gears.NearestGear(2.4));
+        double before = gears.Ratio;
+        Assert.True(gears.Fit(4.2));
+        Assert.Equal(24, gears.Count);
+        Assert.Equal(0.75, gears.RatioOf(0), 3);
+        Assert.Equal(4.2, gears.RatioOf(23), 3);
+        Assert.InRange(gears.Ratio / before, 0.96, 1.04); // no jump in the resistance
+        for (int g = 1; g < gears.Count; g++) Assert.Equal(1.078, gears.RatioOf(g) / gears.RatioOf(g - 1), 3);
+        Assert.False(gears.IsHardest);
+        gears.Set(99);
+        Assert.True(gears.IsHardest);
+
+        // The same again or hardly different: nothing changes.
+        Assert.False(gears.Fit(4.2));
+        Assert.False(gears.Fit(4.21));
+        Assert.Equal(4.2, gears.Ratio, 3);
+
+        // The chain went to a smaller cog: more to get, but the present gear stays.
+        Assert.True(gears.Fit(4.85));
+        Assert.InRange(gears.Ratio, 4.1, 4.35);
+        Assert.Equal(4.85, gears.Highest, 3);
+    }
+
+    [Theory]
+    [InlineData(9.0, 5.5)] // 50×11: more than anybody needs
+    [InlineData(1.0, 1.5)] // a wrong reading must not squeeze all gears into one
+    public void GearRangeStaysReasonable(double limit, double highest)
+    {
+        var gears = new VirtualGears();
+        gears.Fit(limit);
+        Assert.Equal(highest, gears.Highest, 3);
+        Assert.Equal(highest, gears.RatioOf(23), 3);
+        Assert.InRange(gears.Gear, 0, 23);
+    }
+
+    [Fact]
     public void ReferenceGearSendsTheRealGrade()
     {
         var gears = new VirtualGears(referenceRatio: new VirtualGears().RatioOf(11));

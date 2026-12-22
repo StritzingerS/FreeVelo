@@ -347,9 +347,19 @@ namespace FreeVelo.UI
 
         private string GearsHint()
         {
+            var hub = _ble.Hub;
             if (!AppSettings.VirtualGears) return L.Get("gears_off_hint");
-            if (_ble.Hub.TrainerAddress == null) return L.Get("gears_on_hint");
-            return L.Get("gears_on_hint") + " " + (_ble.Hub.TrainerSupportsShifting ? L.Get("gears_trainer_hint") : L.Get("gears_grade_hint"));
+            string hint = L.Get("gears_on_hint");
+            if (hub.TrainerAddress == null) return hint;
+            if (!hub.TrainerSupportsShifting) return $"{hint} {L.Get("gears_grade_hint")}";
+            if (!hub.HasVirtualGearLimit) return $"{hint} {L.Get("gears_trainer_hint")}";
+
+            // Tacx: how far the virtual gears go depends on the gear of the bike, which the trainer shows.
+            hint += " " + string.Format(L.Get("gears_limit_hint"), FreeVelo.Devices.Tacx.NeoShifting.CutOff);
+            if (!(hub.ChainGear is double gear) || !(hub.HardestVirtualGear is double hardest)) return $"{hint}\n\n{L.Get("gears_limit_unknown")}";
+            string read = string.Format(L.Get(hub.IsChainGearMeasured ? "bike_gear_now" : "bike_gear_last"), gear);
+            hardest = System.Math.Min(hardest, FreeVelo.Core.Physics.VirtualGears.HighestRatio);
+            return $"{hint}\n\n{read} {string.Format(L.Get(hardest < FreeVelo.Core.Physics.VirtualGears.SprintRatio ? "gears_limit_low" : "gears_limit_ok"), hardest)}";
         }
 
         private VisualElement ClickButtonsCard(Binder b)

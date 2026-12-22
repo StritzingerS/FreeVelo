@@ -50,38 +50,4 @@ public class CadenceGlitchFilterTests
         for (int i = 0; i < 40; i++) Assert.Equal(93, f.Next(t += 250, 50, 238));
         Assert.Equal(94, f.Next(t += 250, 94, 240)); // back: never shown
     }
-
-    [Fact]
-    public void CorrectionOnlyForADropWithinOneUpdate()
-    {
-        // Sensor glitch: 100 → 55 rpm from one update to the next, power kept.
-        var f = new CadenceGlitchFilter();
-        long t = 0;
-        for (int i = 0; i < 8; i++) f.Next(t += 250, 100, 300);
-        Assert.Equal(1, f.Correction);
-        f.Next(t += 250, 55, 300);
-        Assert.Equal(1.8, f.Correction, 3); // 100 / 55, in steps of 0.05
-        f.Next(t += 250, 50, 300);
-        Assert.Equal(2, f.Correction, 3);
-        f.Next(t += 250, 99, 300);
-        Assert.Equal(1, f.Correction);
-
-        // A rider standing up: 95 → 64 rpm over a second, power kept. Held for the display, but no correction.
-        f.Reset();
-        foreach (int rpm in new[] { 95, 95, 95, 95, 88, 80, 72, 64, 64 })
-        {
-            f.Next(t += 250, rpm, 300);
-            Assert.Equal(1, f.Correction);
-        }
-
-        Assert.True(f.Holding);
-
-        // Power gone as well: a real change, the correction ends.
-        f.Reset();
-        for (int i = 0; i < 8; i++) f.Next(t += 250, 100, 300);
-        f.Next(t += 250, 50, 290);
-        Assert.Equal(2, f.Correction, 3);
-        f.Next(t += 250, 50, 100);
-        Assert.Equal(1, f.Correction);
-    }
 }

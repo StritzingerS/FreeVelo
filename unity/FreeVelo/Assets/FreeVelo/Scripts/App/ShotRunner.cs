@@ -4,6 +4,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FreeVelo.Ble;
+using FreeVelo.Core.Training;
+using FreeVelo.Core.Workouts;
 using FreeVelo.World;
 using UnityEngine;
 
@@ -85,7 +88,8 @@ namespace FreeVelo.App
             /// <summary>
             /// Settings category (0 profile … 4 app), or the tab of the workouts (0–2) and training (0 plan, 1 history)
             /// pages; "ride": 0 free ride, 1 workout, 2 climb, 3 junction ahead, 4 workout on a climb, 5 end-ride dialog,
-            /// 6 group ride, 7 group ride with a workout (made-up riders, no server);
+            /// 6 group ride, 7 group ride with a workout (made-up riders, no server), 8 free ride in the hardest virtual
+            /// gear, 9 a workout half a minute before an all-out effort, 10 in that effort in the hardest gear;
             /// "summary": 0 FTP test, 1 climbs, 2 short free ride; "editor": 0 a block selected, 1 inside the intervals, 2 none, 3 the intervals selected, 4 a ramp, 5 back pressed inside the intervals.
             /// </summary>
             public int category;
@@ -110,6 +114,18 @@ namespace FreeVelo.App
 
             /// <summary>Seconds to wait before the picture (the ride screen: a few, until power and speed have settled).</summary>
             public float wait = 0.5f;
+
+            /// <summary>The trainer: "none", "sim" (gets a grade), "neo" (shifts itself, see <see cref="bikeGear"/>); empty = as connected.</summary>
+            public string trainer = "";
+
+            /// <summary>"neo": the gear of the bike (chainring ÷ cog).</summary>
+            public float bikeGear;
+
+            /// <summary>"neo": how the app knows that gear: 0 not at all, 1 from the last ride, 2 read from the trainer.</summary>
+            public int bikeGearKnown = 2;
+
+            /// <summary>Virtual gears for this shot: 0 off, 1 on; -1 = as set (the setting is restored afterwards).</summary>
+            public int virtualGears = -1;
         }
 
         [Serializable]
@@ -122,6 +138,13 @@ namespace FreeVelo.App
 
             /// <summary>After the shots: run the benchmark (devices page) and return its lines in the result's log.</summary>
             public bool benchmark;
+
+            /// <summary>
+            /// After the shots: a ride of the real app on the simulated Neo (about a minute and a half): the gear of the bike is
+            /// read in the warm-up, then some virtual gears from the easiest to the hardest; what arrives at the pedals and the
+            /// app's own gear check go into the result's log.
+            /// </summary>
+            public bool gearCheck;
         }
 
         [Serializable]
@@ -188,6 +211,7 @@ namespace FreeVelo.App
                     yield return Shoot(request, result);
                     if (request.ui != null && request.ui.Count > 0) yield return ShootUi(request, result);
                     if (request.benchmark) yield return RunBenchmark(result);
+                    if (request.gearCheck) yield return RunGearCheck(result);
                 }
             }
 
@@ -236,6 +260,72 @@ namespace FreeVelo.App
             result.log.Add($"benchmark took {Time.realtimeSinceStartup - started:0} s");
         }
 
+        /// <summary>Connects the trainer a shot asks for ("neo": waits until its gear of the bike is known as wished).</summary>
+        private static IEnumerator UseTrainer(string trainer, double bikeGear, int known, Result result)
+        {
+            var ble = FindAnyObjectByType<BleService>();
+            foreach (string address in new[] { SimulatedBleBackend.TrainerAddress, SimulatedNeo.Address })
+                if (ble.Devices.Any(d => d.Address == address && d.IsConnected)) ble.Disconnect(address);
+            yield return null;
+
+            float power = SimulatedBleBackend.RiderPowerW, started = Time.realtimeSinceStartup;
+            string wanted = trainer == "neo" ? SimulatedNeo.Address : trainer == "sim" ? SimulatedBleBackend.TrainerAddress : null;
+            if (trainer == "neo")
+            {
+                SimulatedNeo.BikeGear = bikeGear;
+                AppSettings.SetChainGear(SimulatedNeo.Address, known == 1 ? bikeGear : 0);
+                if (known < 2) SimulatedBleBackend.RiderPowerW = 0; // nobody pedals: nothing to read
+            }
+
+            if (wanted != null) ble.Connect(wanted);
+            for (int f = 0; f < 5; f++) yield return null; // set up completely (disconnected before that, it would come back)
+            if (ble.Hub.TrainerAddress != wanted) result.errors.Add($"trainer \"{trainer}\": {ble.Hub.TrainerAddress ?? "none"} is connected instead");
+            if (trainer != "neo") yield break;
+
+            while (known == 2 && !ble.Hub.IsChainGearMeasured && Time.realtimeSinceStartup - started < 60) yield return null;
+            if (known == 2 && !ble.Hub.IsChainGearMeasured) result.errors.Add("the gear of the bike was not read within 60 s");
+            SimulatedBleBackend.RiderPowerW = power;
+        }
+
+        private static IEnumerator RunGearCheck(Result result)
+        {
+            var ble = FindAnyObjectByType<BleService>();
+            var ride = FindAnyObjectByType<FreeVelo.Ride.RideController>();
+            bool gearsOn = AppSettings.VirtualGears;
+            AppSettings.VirtualGears = true;
+            yield return UseTrainer("neo", 28.0 / 15, 0, result);
+            string before = ble.Log.FirstOrDefault(); // newest first
+
+            // The gear of the bike is read during the warm-up, as in a real ride.
+            float started = Time.realtimeSinceStartup;
+            ride.StartRide(FtpTests.Create(FtpTestKind.RecordPowerOutput, AppSettings.FtpW));
+            while (!ble.Hub.IsChainGearMeasured && Time.realtimeSinceStartup - started < 60) yield return null;
+            result.log.Add(FormattableString.Invariant($"gear of the bike after {Time.realtimeSinceStartup - started:0} s: {ble.Hub.ChainGear:0.00} (is {SimulatedNeo.BikeGear:0.00}), in ERG: {ride.InErgBlock}"));
+            if (!ble.Hub.IsChainGearMeasured) result.errors.Add("gear check: the gear of the bike was not read within 60 s");
+
+            ride.Engine.SeekTo(ride.Engine.Segments.First(s => s.Block is FreeRideBlock).StartS);
+            ride.Engine.ExtendCurrentSegment(60);
+            yield return null;
+            yield return null;
+            result.log.Add(FormattableString.Invariant($"first gear {ride.Gears.Gear + 1} ({ride.Gears.Ratio:0.00}) of {ride.Gears.Count}, hardest {ride.Gears.Highest:0.00}"));
+            foreach (int gear in new[] { 0, 7, 15, 19, 23 })
+            {
+                ride.Gears.Set(gear);
+                yield return new WaitForSecondsRealtime(12);
+                string line = FormattableString.Invariant($"gear {gear + 1}: {ride.Gears.Ratio:0.00} -> {SimulatedNeo.Gear:0.00} at the pedals");
+                result.log.Add(line);
+                if (Math.Abs((SimulatedNeo.Gear / ride.Gears.Ratio) - 1) > 0.02) result.errors.Add("gear check: " + line);
+            }
+
+            ride.ShotDrop();
+            yield return new WaitForSecondsRealtime(1.5f);
+            var lines = ble.Log.TakeWhile(l => !ReferenceEquals(l, before)).Where(l => l.Contains("Gear check") || l.Contains("Chain gear")).Reverse().ToList();
+            result.log.AddRange(lines);
+            if (!lines.Any(l => l.Contains("Gear check ok"))) result.errors.Add("gear check: the app's own check is missing or found something");
+            AppSettings.VirtualGears = gearsOn;
+            yield return UseTrainer("sim", 0, 0, result);
+        }
+
         private static IEnumerator ShootUi(Request request, Result result)
         {
             var hud = FindAnyObjectByType<FreeVelo.UI.Hud>();
@@ -249,6 +339,8 @@ namespace FreeVelo.App
             Directory.CreateDirectory(outDir);
             string oldLang = AppSettings.Language;
             int oldTextSize = AppSettings.TextSize;
+            bool oldGears = AppSettings.VirtualGears;
+            string trainer = "";
             var panel = hud.ShotPanel;
             foreach (var shot in request.ui)
             {
@@ -257,6 +349,11 @@ namespace FreeVelo.App
                 int textSize = shot.textSize >= 0 ? shot.textSize : oldTextSize;
                 if (textSize != AppSettings.TextSize) AppSettings.TextSize = textSize;
                 L.Stretch = shot.stretch;
+                bool gears = shot.virtualGears < 0 ? oldGears : shot.virtualGears == 1;
+                if (gears != AppSettings.VirtualGears) AppSettings.VirtualGears = gears;
+                string wanted = $"{shot.trainer} {shot.bikeGear} {shot.bikeGearKnown}";
+                if (!string.IsNullOrEmpty(shot.trainer) && wanted != trainer) yield return UseTrainer(shot.trainer, shot.bikeGear, shot.bikeGearKnown, result);
+                if (!string.IsNullOrEmpty(shot.trainer)) trainer = wanted;
                 int known = FreeVelo.UI.UiCheck.Problems.Count;
 
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
@@ -290,6 +387,8 @@ namespace FreeVelo.App
 
             L.Stretch = false;
             hud.ShotDone();
+            if (AppSettings.VirtualGears != oldGears) AppSettings.VirtualGears = oldGears;
+            if (trainer.Length > 0) yield return UseTrainer("sim", 0, 0, result);
             if (AppSettings.Language != oldLang) AppSettings.Language = oldLang;
             if (AppSettings.TextSize != oldTextSize) AppSettings.TextSize = oldTextSize;
         }
