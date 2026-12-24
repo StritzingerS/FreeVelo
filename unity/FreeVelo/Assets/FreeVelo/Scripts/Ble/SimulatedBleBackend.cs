@@ -7,7 +7,8 @@ namespace FreeVelo.Ble
 {
     /// <summary>
     /// Simulated FTMS trainer and heart rate strap for testing in the Unity editor (no Bluetooth needed).
-    /// The trainer follows ERG targets; in SIM mode it reports <see cref="RiderPowerW"/>.
+    /// The trainer follows ERG targets; in SIM mode it reports <see cref="RiderPowerW"/>. For virtual shifting inside the
+    /// trainer there is a <see cref="SimulatedNeo"/>.
     /// </summary>
     public sealed class SimulatedBleBackend : IBleBackend
     {
@@ -20,6 +21,7 @@ namespace FreeVelo.Ble
 
         private readonly HashSet<string> _connected = new HashSet<string>();
         private readonly Random _random = new Random(1);
+        private readonly SimulatedNeo _neo = new SimulatedNeo();
         private IBleCallbacks _cb;
         private float _timer;
         private bool _erg;
@@ -40,6 +42,7 @@ namespace FreeVelo.Ble
         {
             _cb.OnScanResult(TrainerAddress, "FreeVelo Sim Trainer", -45, TrainerServices);
             _cb.OnScanResult(HeartRateAddress, "FreeVelo Sim HRM", -60, HrmServices);
+            _cb.OnScanResult(SimulatedNeo.Address, "FreeVelo Sim Neo", -50, SimulatedNeo.Services);
         }
 
         public void StopScan()
@@ -48,11 +51,11 @@ namespace FreeVelo.Ble
 
         public void Connect(string address)
         {
-            if (address != TrainerAddress && address != HeartRateAddress) return;
+            if (address != TrainerAddress && address != HeartRateAddress && address != SimulatedNeo.Address) return;
             _connected.Add(address);
             _cb.OnConnectionState(address, "CONNECTED");
             _cb.OnConnectionState(address, "READY");
-            _cb.OnReady(address, address == TrainerAddress ? TrainerServices : HrmServices);
+            _cb.OnReady(address, address == TrainerAddress ? TrainerServices : address == HeartRateAddress ? HrmServices : SimulatedNeo.Services);
         }
 
         public void Disconnect(string address)
@@ -62,6 +65,7 @@ namespace FreeVelo.Ble
 
         public void Write(string address, Guid characteristic, byte[] data)
         {
+            if (address == SimulatedNeo.Address) _neo.Write(characteristic, data);
             if (address != TrainerAddress || characteristic != ControlPoint || data.Length == 0) return;
 
             switch (data[0])
@@ -118,6 +122,8 @@ namespace FreeVelo.Ble
                     0x44, 0x00, speed & 0xFF, speed >> 8, (byte)(c & 0xFF), (byte)(c >> 8), (byte)(p & 0xFF), (byte)(p >> 8),
                 });
             }
+
+            if (_connected.Contains(SimulatedNeo.Address)) _neo.Update(0.25, cadence, RiderPowerW, (characteristic, data) => Notify(SimulatedNeo.Address, characteristic, data));
 
             if (_connected.Contains(HeartRateAddress))
             {

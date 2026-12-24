@@ -59,6 +59,13 @@ it where the category shows something (0 free ride, 1 workout, 2 climb, 3 juncti
 group rides have made-up riders and emojis and no server (`GroupRideService.ShotBegin`; the rider's own lobby is
 put back). Give it `"wait": 4` so power and speed settle.
 
+What depends on the trainer can be shown too: `"trainer"` is `"none"`, `"sim"` (gets a grade) or `"neo"` (a simulated Tacx
+Neo that shifts itself), with `"bikeGear"` (chainring ÷ cog), `"bikeGearKnown"` (0 not at all, 1 from the last ride,
+2 read from the trainer) and `"virtualGears"` (0 off, 1 on). The ride categories 8 to 10 belong to it: 8 the hardest
+virtual gear, 9 half a minute before an all-out effort, 10 in that effort. `"gearCheck": true` in the request rides the
+app on the simulated Neo for a minute and a half and writes into the result's log which gears were chosen, what
+reached the pedals and what the app's own gear check says.
+
 Checked on 10 Dec 2026: the eight ride states in German and English, phone (2400 × 1080 at 400 and 420 dpi) and
 tablet shape, all three text sizes, stretched texts and a camera cut-out: no overflow. Found and fixed on the way:
 the ride screen's root shared the class `fv-ride` with the history rows (an opaque card over the 3D world); the

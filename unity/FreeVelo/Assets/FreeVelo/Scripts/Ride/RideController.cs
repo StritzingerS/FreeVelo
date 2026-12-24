@@ -107,6 +107,16 @@ namespace FreeVelo.Ride
 
         public bool InErgBlock => WorkoutState != null && WorkoutState.TargetW.HasValue && !WorkoutState.IsFinished;
 
+        /// <summary>
+        /// The gear of the bike keeps the hardest virtual gear too easy for going all out: a Tacx Neo goes no further than
+        /// 2.25 × the gear the chain is in, so only a harder gear on the bike helps.
+        /// </summary>
+        public bool GearsLimited => AppSettings.VirtualGears && _ble.Hub.HardestVirtualGear < VirtualGears.SprintRatio;
+
+        /// <summary>An all-out effort starts within 90 s: enough time to shift the bike and for the trainer to show its new gear.</summary>
+        public bool AllOutSoon =>
+            InErgBlock && WorkoutState.SegmentRemainingS <= 90 && WorkoutState.NextSegment?.Block is FreeRideBlock next && next.IsMaxEffort;
+
         public RideState State { get; private set; } = RideState.Idle;
 
         public Route Route { get; private set; }
@@ -281,7 +291,8 @@ namespace FreeVelo.Ride
             ActiveClimb = null;
             _lastClimbM = double.NaN;
             if (Gears.Count != AppSettings.GearCount) Gears = new VirtualGears(AppSettings.GearCount);
-            Gears.Set(Gears.NearestGear(Gears.ReferenceRatio));
+            FitGears();
+            Gears.Set(Gears.NearestGear(_ble.Hub.TrainerSupportsShifting ? VirtualGears.StartRatio : Gears.ReferenceRatio));
             _ftpTest = FtpTestOf(workout);
             _ftpLiveKey = -1;
 
@@ -293,6 +304,9 @@ namespace FreeVelo.Ride
             RideKeepAlive.Start(_recording.Name, L.Get("ride_running"));
             _notificationTimer = 0;
         }
+
+        /// <summary>Spreads the gears up to what the trainer can do with the bike in its present gear, so none of them is dead.</summary>
+        private void FitGears() => Gears.Fit(_ble.Hub.HardestVirtualGear ?? VirtualGears.HighestRatio);
 
         public void TogglePause() => IsPaused = !IsPaused;
 
@@ -343,6 +357,7 @@ namespace FreeVelo.Ride
             IsGroupRide = false;
             IsBraking = false;
             _physics.SpeedMps = 0; // the rider stops: no more wheel/world movement after the ride
+            _ble.Hub.SetVirtualGear(null); // back in the bike's own gear (and what the trainer made of the gears goes into the log)
             _ble.Hub.SetSimulation(0); // release ERG resistance
             _ble.Hub.LowCadenceProtectionEnabled = true;
 
@@ -457,6 +472,7 @@ namespace FreeVelo.Ride
                 _physics.SpeedMps = 0;
             }
 
+            _ble.Hub.SetVirtualGear(null);
             _ble.Hub.SetSimulation(0);
             _ble.Hub.LowCadenceProtectionEnabled = true;
             Close();
@@ -617,6 +633,8 @@ namespace FreeVelo.Ride
                 RideKeepAlive.Update($"{RideDistanceM / 1000:0.0} km · {Power3s:0} W");
             }
 
+            FitGears();
+
             // Trainer: ERG from the workout, otherwise simulate the road.
             if (WorkoutState != null && WorkoutState.TargetW.HasValue && !WorkoutState.IsFinished)
             {
@@ -630,7 +648,7 @@ namespace FreeVelo.Ride
             else if (_ble.Hub.TrainerSupportsShifting)
             {
                 // Virtual gears built into the trainer: it gets the plain road and the gear, and works out the rest.
-                _ble.Hub.SetVirtualGear(Gears.Factor);
+                _ble.Hub.SetVirtualGear(Gears.Ratio);
                 _ble.Hub.SetSimulation(position.GradePercent, crr, _physics.WindResistanceCoefficient);
             }
             else

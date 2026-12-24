@@ -864,6 +864,8 @@ namespace FreeVelo.UI
                     ? string.Format(L.Get("erg_too_fast_kmh"), max)
                     : L.Get("erg_too_fast"))
                 : _ride.IsPaused ? L.Get("paused")
+                : _ride.GearsLimited && _ride.GearsActive && _ride.Gears.IsHardest ? L.Get("gear_limit")
+                : _ride.GearsLimited && _ride.AllOutSoon ? L.Get("gear_limit_soon")
                 : null;
             Show(_warning, warning != null);
             if (warning != null) Kit.SetText(_warning, warning);
@@ -1596,7 +1598,8 @@ namespace FreeVelo.UI
         /// Render shots of the ride screen: a real ride with the simulated trainer, put where the variant shows
         /// something: 0 free ride, 1 workout (in an interval), 2 a climb (round the Stelvio), 3 a junction ahead,
         /// 4 a workout on the climb, 5 the end-ride dialog, 6 a group ride, 7 a group ride with a workout (made-up riders,
-        /// no server). Dropped afterwards, never saved; the rider's own lobby is put back.
+        /// no server), 8 a free ride in the hardest virtual gear, 9 the RPO test half a minute before its all-out minute,
+        /// 10 in that minute in the hardest gear. Dropped afterwards, never saved; the rider's own lobby is put back.
         /// </summary>
         internal void ShotRide(int variant)
         {
@@ -1621,8 +1624,10 @@ namespace FreeVelo.UI
             if (_ble.Hub.TrainerAddress == null && _ble.BackendName == "Simulator") _ble.Connect(FreeVelo.Ble.SimulatedBleBackend.TrainerAddress);
 
             bool group = (variant == 6 || variant == 7) && _group != null;
-            bool workout = variant == 1 || variant == 4 || variant == 7, climb = variant == 2 || variant == 4;
-            var w = workout ? WorkoutStore.Library.Templates.FirstOrDefault(x => x.Id == "sweetspot-3x15") ?? WorkoutStore.Library.Templates.FirstOrDefault() : null;
+            bool allOut = variant == 9 || variant == 10;
+            bool workout = variant == 1 || variant == 4 || variant == 7 || allOut, climb = variant == 2 || variant == 4;
+            var w = allOut ? FreeVelo.Core.Training.FtpTests.Create(FreeVelo.Core.Training.FtpTestKind.RecordPowerOutput, AppSettings.FtpW)
+                : workout ? WorkoutStore.Library.Templates.FirstOrDefault(x => x.Id == "sweetspot-3x15") ?? WorkoutStore.Library.Templates.FirstOrDefault() : null;
             if (group)
             {
                 _group.ShotBegin(new LobbyDetails
@@ -1634,7 +1639,9 @@ namespace FreeVelo.UI
 
             if (climb) _ride.StartRoute(FreeVelo.Core.World.BuiltInRoutes.StelvioId, w);
             else _ride.StartRide(w);
-            if (workout) _ride.SkipBlock(); // past the warm-up, into the first interval
+            if (allOut) _ride.Engine.SeekTo(_ride.Engine.Segments.First(s => s.Block is FreeRideBlock).StartS + (variant == 9 ? -30 : 20));
+            else if (workout) _ride.SkipBlock(); // past the warm-up, into the first interval
+            if (variant == 8 || variant == 10) _ride.Gears.Set(_ride.Gears.Count - 1);
             if (group) ShotGroupStart();
             yield return null;
 

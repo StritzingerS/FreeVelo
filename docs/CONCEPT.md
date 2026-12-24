@@ -127,10 +127,9 @@ only moves bytes. That makes protocols testable with recorded byte dumps.
   lower the target.
 
 ### 4.4 Virtual gears (Zwift Click/Play, on-screen buttons)
-- 24 virtual gears (configurable). In **SIM mode** the gear factor scales the resistance sent to the trainer
-  (simulated grade / rolling resistance scaled by `virtualRatio / referenceRatio`).
-  Alternative if that feels wrong: "SIM via ERG" (compute target power from cadence × virtual gear × physics, then send it as ERG).
-  → **Prototype both in Phase 3** and keep the better-feeling one.
+- 24 virtual gears (configurable). In **SIM mode** a trainer with virtual shifting built in gets the road and the gear's
+  ratio (absolute, chainring ÷ cog); for other trainers the gear factor scales the resistance (simulated grade / rolling
+  resistance scaled by `virtualRatio / referenceRatio`). Details and the Tacx Neo's limits: `PHASE3.md`, section D.
 - In **ERG mode** the buttons change the intensity of the **current block** (±1 % per click, configurable).
 
 ---

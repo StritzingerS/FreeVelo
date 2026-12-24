@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\FreeVelo.Core\FreeVelo.Core.csproj" />
     <ProjectReference Include="..\..\src\FreeVelo.Devices\FreeVelo.Devices.csproj" />
   </ItemGroup>
 

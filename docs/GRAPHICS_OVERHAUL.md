@@ -596,9 +596,10 @@ So that the look can be checked without screenshots going back and forth:
 
 - `unity/FreeVelo/Assets/FreeVelo/Editor/FreeVeloRenderShots.cs`: when `RenderShots/request.json` appears next to
   the `Assets` folder, the editor enters play mode and leaves it when `RenderShots/done.json` is written. Menu:
-  FreeVelo → Render shots now. Command line with the editor closed:
-  `Unity -batchmode -projectPath unity/FreeVelo -executeMethod FreeVelo.EditorTools.FreeVeloRenderShots.RenderBatch`
-  (no `-quit`, no `-nographics`).
+  FreeVelo → Render shots now. Command line with the editor closed (Unity Hub has to be running, it provides the licence):
+  `Unity -projectPath unity/FreeVelo -executeMethod FreeVelo.EditorTools.FreeVeloRenderShots.RenderBatch`
+  (opens the editor and closes it again; not with `-batchmode`: `WaitForEndOfFrame` never continues there, so the run hangs
+  at the first picture).
 - `Scripts/App/ShotRunner.cs` (editor only): waits for the world, puts the game camera at each view
   (`FreeVeloApp.CameraOverride`), waits until the streaming settles (`WorldBuilder.IsStreaming`), writes
   `RenderShots/out/<name>.png` without the HUD.
