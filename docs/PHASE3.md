@@ -63,6 +63,8 @@ to wake up.
       bitmap with BikeControl's masks). + / A harder, − / B easier.
       The Click V2 **left** unit is locked by Zwift (unlock by connecting it to Zwift, lasts about 24 h);
       the right unit works on its own (+ harder, B easier). The devices page shows the controller next to trainer, power meter and heart rate, with "locked" for a locked unit.
+      A locked unit answers the handshake like any other and reports the lock only about 50 s later
+      (`ClickLockStatus`); until 24 December the app missed that and kept saying "ready".
 - [x] Controller settings (Settings → Trainer & shifting): what each Click V2 button does (harder / easier / nothing),
       number of virtual gears (12–30), ERG step per press (1–5 %)
 - [x] Trainers with the Zwift service (KICKR CORE, Neo 2 …) stay trainers; trainers / power meters with a heart rate
@@ -77,6 +79,14 @@ to wake up.
 - [x] Tested with the real Click V2 (2026-11-24): both units, all buttons incl. Z, + and −. Earlier logs had the
       handshake but no buttons (unit not unlocked by Zwift) and wrong masks for Z / + / −; now FF 04 00 after the
       handshake, no RideOn re-sends, BikeControl's button masks
+- [x] Bluetooth with headphones that are connected to two phones. In the ride of 24 December a video on the second phone
+      kept the radio busy for three minutes; trainer and Click recovered, the heart rate only after a restart of the app:
+      - The strap was connected again, but Android found no services on it and called that a success, so the app waited
+        for a heart rate that nobody had asked for. Now a device is connected again until its services are there, and
+        so is a strap that sends nothing for 30 s (`LinkCheck` in the Android plugin).
+      - Unity's audio is off (checked before every Android build). FreeVelo has no sound, but with the audio on it most
+        likely streamed silence to the headphones during every ride (from Unity's documentation, not measured).
+- [ ] Try that on the phone with the headphones on both phones (how: `TESTING.md`)
 - [x] Built-in virtual shifting on the Neo 2: every command is answered (2026-11-10). That was no proof: until
       22 December every gear was 1.36 × too heavy (sent relative to 42×14 instead of absolute) and the ones above the limit
       did nothing

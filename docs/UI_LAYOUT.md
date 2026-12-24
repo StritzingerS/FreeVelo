@@ -66,6 +66,9 @@ virtual gear, 9 half a minute before an all-out effort, 10 in that effort. `"gea
 app on the simulated Neo for a minute and a half and writes into the result's log which gears were chosen, what
 reached the pedals and what the app's own gear check says.
 
+`"clicks": "ready locked"` adds Zwift Click units in these states (for the devices page); with `"category": 1` that page
+also shows the hint that a tap on a locked one brings up.
+
 Checked on 10 Dec 2026: the eight ride states in German and English, phone (2400 × 1080 at 400 and 420 dpi) and
 tablet shape, all three text sizes, stretched texts and a camera cut-out: no overflow. Found and fixed on the way:
 the ride screen's root shared the class `fv-ride` with the history rows (an opaque card over the 3D world); the

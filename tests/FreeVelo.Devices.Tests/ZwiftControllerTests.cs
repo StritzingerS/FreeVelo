@@ -113,4 +113,79 @@ public class ZwiftControllerTests
         now += 10_000; hub.Tick();
         Assert.Single(writer.Writes); // no more handshakes to a locked unit
     }
+
+    // Recorded from a real left unit (its address replaced by zeros). The report comes in two notifications.
+    private const string ReportStart24 = "ff0500ea05180a0c303030303030303030303030";
+    private const string ReportStart25 = "ff0500ea05190a0c303030303030303030303030";
+    private const string Batteries = "ff0500fa05180a0c303030303030303030303030";
+    private const string RightUnitsPlus = "2308ffdfffff0f";
+
+    private static (DeviceHub Hub, List<ZwiftButton> Pressed, List<string> Log) ConnectedLeftUnit()
+    {
+        var hub = new DeviceHub(new FakeWriter(), () => 1_000_000);
+        var pressed = new List<ZwiftButton>();
+        var log = new List<string>();
+        hub.ControllerButton += pressed.Add;
+        hub.Log += log.Add;
+        hub.OnReady("LEFT", new[] { ZwiftController.RideService });
+        hub.Tick();
+        hub.OnData("LEFT", ZwiftController.SyncTxChar, "RideOn"u8.ToArray().Concat(new byte[] { 0x02, 0x03 }).ToArray());
+        return (hub, pressed, log);
+    }
+
+    private static void Send(DeviceHub hub, params string[] messages)
+    {
+        foreach (string hex in messages) hub.OnData("LEFT", ZwiftController.AsyncChar, Convert.FromHexString(hex));
+    }
+
+    [Fact]
+    public void UnitThatReportsItsLockIsShownAsLocked()
+    {
+        // 24 December 2026: "RideOn" at 09:39:23, the lock 51 s later, no press for the next 18 minutes.
+        var (hub, pressed, log) = ConnectedLeftUnit();
+        Send(hub, "2a0803121312110818100018d8042205fffc7ff2", "1f28fb01", Batteries, "20642864308d17388d17");
+        Send(hub, ReportStart24, "1000180f200828083000");
+        Assert.Equal(ZwiftControllerState.Ready, hub.Controllers.Single().State); // not locked yet
+
+        Send(hub, "191064", ReportStart25, "1001188407200828083000");
+        Assert.Equal(ZwiftControllerState.Locked, hub.Controllers.Single().State);
+        Assert.Equal(100, hub.Controllers.Single().Battery);
+        Assert.Single(log, l => l.Contains("locked"));
+
+        // Repeated every 17 minutes: said once in the log. Nothing but a press takes it back.
+        Send(hub, "191064", ReportStart25, "1001188407200828083000", "2308ffffffff0f", "3701");
+        Assert.Equal(ZwiftControllerState.Locked, hub.Controllers.Single().State);
+        Assert.Single(log, l => l.Contains("locked"));
+        Assert.Empty(pressed);
+
+        Send(hub, RightUnitsPlus);
+        Assert.Equal(ZwiftControllerState.Ready, hub.Controllers.Single().State);
+        Assert.Equal(new[] { ZwiftButton.ShiftUpRight }, pressed);
+    }
+
+    [Fact]
+    public void UnlockedUnitSendsTheSameReportAndStaysReady()
+    {
+        // 24 November 2026, unlocked by Zwift: same messages, but not locked, and presses kept coming.
+        var (hub, pressed, log) = ConnectedLeftUnit();
+        Send(hub, Batteries, "206428ff01308d173800", ReportStart25, "100018df03200128033000", "2308fffdffff0f", "2308ffffffff0f");
+        Send(hub, ReportStart25, "1000188407200228033000", Batteries, "2064286430f61638a417", ReportStart25, "1000188407200328033000");
+        Assert.Equal(ZwiftControllerState.Ready, hub.Controllers.Single().State);
+        Assert.Equal(new[] { ZwiftButton.ShiftUpLeft }, pressed);
+        Assert.DoesNotContain(log, l => l.Contains("locked"));
+    }
+
+    [Fact]
+    public void LockReportInOnePieceOrCutOffByAReconnect()
+    {
+        var (hub, _, _) = ConnectedLeftUnit();
+        Send(hub, ReportStart25);
+        hub.OnDisconnected("LEFT");
+        hub.OnReady("LEFT", new[] { ZwiftController.RideService });
+        Send(hub, "1001188407200828083000"); // the rest of a report that began on the old connection
+        Assert.NotEqual(ZwiftControllerState.Locked, hub.Controllers.Single().State);
+
+        Send(hub, ReportStart25 + "1001188407200828083000"); // phones that agreed on longer messages
+        Assert.Equal(ZwiftControllerState.Locked, hub.Controllers.Single().State);
+    }
 }
