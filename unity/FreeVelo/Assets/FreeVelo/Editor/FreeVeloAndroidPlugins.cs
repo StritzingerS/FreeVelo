@@ -14,6 +14,7 @@ namespace FreeVelo.EditorTools
     ///   latest release on GitHub and downloads it if it differs,
     /// - menu FreeVelo → Update Android plugins forces a download.
     /// Its Kotlin dependency is declared in Plugins/Android/FreeVeloDependencies.androidlib.
+    /// Also enforces the project settings the Android app depends on (no audio, landscape) before every build.
     /// </summary>
     [InitializeOnLoad]
     public static class FreeVeloAndroidPlugins
@@ -103,6 +104,21 @@ namespace FreeVelo.EditorTools
             }
         }
 
+        /// <summary>
+        /// FreeVelo has no sound. With Unity's audio on, the app would still keep an audio stream running (silence),
+        /// and with Bluetooth headphones that costs the sensors radio time.
+        /// </summary>
+        private static void DisableAudio()
+        {
+            var settings = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/AudioManager.asset")[0]);
+            var disabled = settings.FindProperty("m_DisableAudio");
+            if (disabled.boolValue) return;
+            disabled.boolValue = true;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssets();
+            Debug.Log("FreeVelo: Unity audio switched off (the app has no sound)");
+        }
+
         /// <summary>Updates the plugin before every Android build, so an outdated AAR never ends up in an APK.</summary>
         private sealed class PreBuild : IPreprocessBuildWithReport
         {
@@ -112,7 +128,8 @@ namespace FreeVelo.EditorTools
             {
                 if (report.summary.platform != BuildTarget.Android) return;
 
-                // Landscape only: enforced on every build (project settings can be overwritten by an open editor).
+                // Enforced on every build (project settings can be overwritten by an open editor): no audio, landscape only.
+                DisableAudio();
                 PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
                 PlayerSettings.allowedAutorotateToPortrait = false;
                 PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;

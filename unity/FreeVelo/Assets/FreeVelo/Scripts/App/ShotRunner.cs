@@ -7,6 +7,8 @@ using System.Linq;
 using FreeVelo.Ble;
 using FreeVelo.Core.Training;
 using FreeVelo.Core.Workouts;
+using FreeVelo.Devices.Logging;
+using FreeVelo.Devices.Zwift;
 using FreeVelo.World;
 using UnityEngine;
 
@@ -90,6 +92,7 @@ namespace FreeVelo.App
             /// pages; "ride": 0 free ride, 1 workout, 2 climb, 3 junction ahead, 4 workout on a climb, 5 end-ride dialog,
             /// 6 group ride, 7 group ride with a workout (made-up riders, no server), 8 free ride in the hardest virtual
             /// gear, 9 a workout half a minute before an all-out effort, 10 in that effort in the hardest gear;
+            /// "devices": 1 with the hint of a locked Click;
             /// "summary": 0 FTP test, 1 climbs, 2 short free ride; "editor": 0 a block selected, 1 inside the intervals, 2 none, 3 the intervals selected, 4 a ramp, 5 back pressed inside the intervals.
             /// </summary>
             public int category;
@@ -126,6 +129,9 @@ namespace FreeVelo.App
 
             /// <summary>Virtual gears for this shot: 0 off, 1 on; -1 = as set (the setting is restored afterwards).</summary>
             public int virtualGears = -1;
+
+            /// <summary>Zwift Click units for this shot, "ready" or "locked", separated by a space (the simulator has none).</summary>
+            public string clicks = "";
         }
 
         [Serializable]
@@ -287,6 +293,22 @@ namespace FreeVelo.App
             SimulatedBleBackend.RiderPowerW = power;
         }
 
+        /// <summary>Connects made-up Zwift Click units; a locked one sends what a real one did (without its address).</summary>
+        private static void UseClicks(string clicks)
+        {
+            var hub = FindAnyObjectByType<BleService>().Hub;
+            foreach (var c in hub.Controllers.Where(c => c.Address.StartsWith("SIM:CLICK")).ToList()) hub.Forget(c.Address);
+            string[] units = clicks.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < units.Length; i++)
+            {
+                string address = "SIM:CLICK" + i;
+                hub.OnReady(address, new[] { ZwiftController.RideService });
+                var messages = new List<string> { "191064", "2308ffffffff0f" }; // battery 100 %, no button pressed
+                if (units[i] == "locked") messages.AddRange(new[] { "ff0500ea05190a0c303030303030303030303030", "1001188407200828083000" });
+                foreach (string hex in messages) hub.OnData(address, ZwiftController.AsyncChar, BleLogEntry.FromHex(hex));
+            }
+        }
+
         private static IEnumerator RunGearCheck(Result result)
         {
             var ble = FindAnyObjectByType<BleService>();
@@ -354,12 +376,14 @@ namespace FreeVelo.App
                 string wanted = $"{shot.trainer} {shot.bikeGear} {shot.bikeGearKnown}";
                 if (!string.IsNullOrEmpty(shot.trainer) && wanted != trainer) yield return UseTrainer(shot.trainer, shot.bikeGear, shot.bikeGearKnown, result);
                 if (!string.IsNullOrEmpty(shot.trainer)) trainer = wanted;
+                UseClicks(shot.clicks);
                 int known = FreeVelo.UI.UiCheck.Problems.Count;
 
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
                 panel.BeginShot(rt, Mathf.Max(80f, shot.dpi), shot.safeLeft);
                 hud.ShotPage(shot.page, shot.category);
+                if (shot.page == "devices" && shot.category == 1) FreeVelo.UI.Ui.Toast(L.Get("zwift_locked_hint"), 8f);
                 for (int f = 0; f < 5; f++) yield return null; // layout, drawing
                 yield return new WaitForSecondsRealtime(Mathf.Clamp(shot.wait, 0.5f, 20f)); // the overflow check runs once the layout has settled
                 yield return new WaitForEndOfFrame();
@@ -386,6 +410,7 @@ namespace FreeVelo.App
             }
 
             L.Stretch = false;
+            UseClicks("");
             hud.ShotDone();
             if (AppSettings.VirtualGears != oldGears) AppSettings.VirtualGears = oldGears;
             if (trainer.Length > 0) yield return UseTrainer("sim", 0, 0, result);

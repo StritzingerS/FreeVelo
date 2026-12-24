@@ -70,6 +70,20 @@ internal class GattConnection(
     /** Operations that timed out one after the other: the link or the stack is stuck. */
     private var timeoutsInARow = 0
 
+    /** Finds links that are up but useless: no services, or a strap that sends nothing. */
+    private val check = LinkCheck()
+
+    /** Looks every few seconds whether a connected strap still sends; does nothing for other devices. */
+    private val watch = object : Runnable {
+        override fun run() {
+            if (check.isSilent(SystemClock.uptimeMillis())) {
+                forceReconnect("Connected, but no heart rate")
+            } else {
+                handler.postDelayed(this, WATCH_INTERVAL_MS)
+            }
+        }
+    }
+
     private val opTimeout = Runnable {
         val op = current ?: return@Runnable
         listener.onError(address, "GATT operation timed out: ${op.javaClass.simpleName} on ${describe(op)}")
@@ -139,6 +153,7 @@ internal class GattConnection(
         handler.removeCallbacks(retryStart)
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(discover)
+        handler.removeCallbacks(watch)
         queue.clear()
         current = null
         gatt?.let {
@@ -246,6 +261,21 @@ internal class GattConnection(
         listener.onError(address, "$reason, reconnecting")
         g.disconnect()
         handleDisconnect(g, BluetoothGatt.GATT_SUCCESS)
+    }
+
+    /**
+     * The search for the services ended without an error, but the list is empty or incomplete ([problem]): connect
+     * again. Android keeps its own copy of the list and could answer with it the next time too, so that is dropped
+     * first (a hidden method; without it on some phone, the new connection has to do).
+     */
+    private fun setUpFailed(g: BluetoothGatt, problem: String) {
+        logLink("$problem after ${seconds(SystemClock.elapsedRealtime() - connectedAtMs)} s (${g.services.size} services)")
+        try {
+            g.javaClass.getMethod("refresh").invoke(g)
+        } catch (e: ReflectiveOperationException) {
+            logLink("services not refreshed: $e")
+        }
+        forceReconnect(problem)
     }
 
     private fun describe(op: Op): String = when (op) {
@@ -402,6 +432,7 @@ internal class GattConnection(
         handler.removeCallbacks(opTimeout)
         handler.removeCallbacks(retryStart)
         handler.removeCallbacks(discover)
+        handler.removeCallbacks(watch)
         queue.clear()
         current = null
         timeoutsInARow = 0
@@ -419,13 +450,16 @@ internal class GattConnection(
 
     private fun scheduleReconnect() {
         handler.removeCallbacks(reconnect)
-        val delay = minOf(MAX_RECONNECT_DELAY_MS, RECONNECT_BASE_DELAY_MS shl minOf(reconnectAttempts, 4))
+        // A device that connects but cannot be set up waits longer each time as well.
+        val failures = maxOf(reconnectAttempts, check.failedSetUps - 1)
+        val delay = minOf(MAX_RECONNECT_DELAY_MS, RECONNECT_BASE_DELAY_MS shl minOf(failures, 4))
         reconnectAttempts++
         handler.postDelayed(reconnect, delay)
     }
 
     private fun handleData(characteristic: UUID, data: ByteArray, direction: ByteLog.Direction) {
         byteLog?.append(address, characteristic, direction, data)
+        if (characteristic == GattUuids.HEART_RATE_MEASUREMENT) check.onHeartRate(SystemClock.uptimeMillis())
         listener.onCharacteristicData(address, characteristic, data)
     }
 
@@ -442,6 +476,9 @@ internal class GattConnection(
                     discoveredAtMs = connectedAtMs
                     setUpDone = false
                     priority = null
+                    check.onConnected(SystemClock.uptimeMillis())
+                    handler.removeCallbacks(watch)
+                    handler.postDelayed(watch, WATCH_INTERVAL_MS)
                     listener.onConnectionStateChanged(address, ConnectionState.CONNECTED)
                     // Fast interval for the set-up (see wantedPriority); the update is done before discovery starts.
                     applyPriority(g)
@@ -474,7 +511,9 @@ internal class GattConnection(
             handler.post {
                 if (closed || g !== gatt) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS) {
-                    setUp(g)
+                    // "Success" can also come with an empty list (see LinkCheck).
+                    val problem = check.problem(g.services.flatMap { it.characteristics }.map { it.uuid }.toSet())
+                    if (problem == null) setUp(g) else setUpFailed(g, problem)
                 } else {
                     listener.onError(address, "Service discovery failed (status $status)")
                     g.disconnect()
@@ -566,5 +605,6 @@ internal class GattConnection(
         const val DISCOVERY_DELAY_MS = 300L
         const val RECONNECT_BASE_DELAY_MS = 2_000L
         const val MAX_RECONNECT_DELAY_MS = 30_000L
+        const val WATCH_INTERVAL_MS = 5_000L
     }
 }

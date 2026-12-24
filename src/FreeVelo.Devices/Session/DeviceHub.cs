@@ -190,6 +190,7 @@ namespace FreeVelo.Devices.Session
             public ZwiftControllerState State = ZwiftControllerState.Connecting;
             public HashSet<ZwiftButton> Held = new HashSet<ZwiftButton>();
             public int? Battery;
+            public readonly ClickLockStatus LockStatus = new ClickLockStatus();
         }
 
         private readonly Dictionary<string, ControllerLink> _controllers = new Dictionary<string, ControllerLink>();
@@ -949,22 +950,24 @@ namespace FreeVelo.Devices.Session
                         Send(address, ZwiftController.SyncRxChar, ZwiftController.AfterHandshake, null);
                     }
 
-                    Log?.Invoke(c.State == ZwiftControllerState.Locked
-                        ? $"{address}: Zwift controller locked (unlock it in the Zwift app, or use the right unit)"
-                        : $"{address}: Zwift controller ready");
+                    LogControllerState(address, c);
                 }
 
                 return;
             }
 
             if (characteristic != ZwiftController.AsyncChar) return;
+            if (c.LockStatus.Add(data) == true && c.State != ZwiftControllerState.Locked)
+            {
+                c.State = ZwiftControllerState.Locked;
+                LogControllerState(address, c);
+            }
+
             if (ZwiftController.Battery(data) is int battery) c.Battery = battery;
             var pressed = ZwiftController.PressedButtons(data);
             if (pressed == null) return;
-            if (c.State != ZwiftControllerState.Ready)
-            {
-                c.State = ZwiftControllerState.Ready; // button data means it works, whatever the handshake said
-            }
+            // Button data means it works, whatever the handshake said. After a reported lock only a real press does.
+            if (c.State == ZwiftControllerState.Connecting || pressed.Count > 0) c.State = ZwiftControllerState.Ready;
 
             foreach (var button in pressed)
             {
@@ -973,6 +976,11 @@ namespace FreeVelo.Devices.Session
 
             c.Held = pressed;
         }
+
+        private void LogControllerState(string address, ControllerLink c) =>
+            Log?.Invoke(c.State == ZwiftControllerState.Locked
+                ? $"{address}: Zwift controller locked (unlock it in the Zwift app, or use the right unit)"
+                : $"{address}: Zwift controller ready");
 
         private Guid CommandCharacteristic => TrainerProtocol == TrainerProtocol.Ftms ? ControlPointChar : TacxFec.TxCharacteristic;
 
