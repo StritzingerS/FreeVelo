@@ -229,7 +229,8 @@ After a test the app **proposes** the new FTP (accept/reject). FTP history is st
   1. Missed workout → if key session: move to next free day in the week. Otherwise drop it.
   2. Workout aborted early or with > 10 % intensity reduction → next session of the same type is −3 %.
   3. Several key workouts completed at > 100 % intensity → next week's key sessions +2 %.
-  4. TSB (form) below −30 → insert a recovery day.
+  4. TSB (form) below −30 → insert a recovery day (not in the first six weeks of the ride history: fitness starts at 0
+     there, so the form is too low).
   5. Every 4th week is a recovery week (−40 % volume).
   6. FTP test scheduled at the end of each build block.
   7. Training days/week changed by user → plan is regenerated from the current week.
