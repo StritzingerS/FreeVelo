@@ -108,6 +108,21 @@ namespace FreeVelo.EditorTools
             importer.SaveAndReimport();
         }
 
+        /// <summary>
+        /// A normal window that can be resized (beside a video, say) and keeps running without the focus; Alt+Enter
+        /// switches to full screen. The size at the first start: DesktopWindow.
+        /// </summary>
+        public static void ConfigurePlayer()
+        {
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultIsNativeResolution = false;
+            PlayerSettings.defaultScreenWidth = 1280;
+            PlayerSettings.defaultScreenHeight = 720;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.allowFullscreenSwitch = true;
+            PlayerSettings.runInBackground = true;
+        }
+
         private sealed class PreBuild : IPreprocessBuildWithReport
         {
             public int callbackOrder => 0;
@@ -116,11 +131,7 @@ namespace FreeVelo.EditorTools
             {
                 if (report.summary.platform != BuildTarget.StandaloneWindows64) return;
 
-                // Desktop window: resizable, starts as a borderless full-screen window (Alt+Enter switches).
-                PlayerSettings.resizableWindow = true;
-                PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
-                PlayerSettings.runInBackground = true;
-
+                ConfigurePlayer();
                 if (!UpdateIfChanged())
                 {
                     throw new BuildFailedException("FreeVelo: FreeVeloBle.dll is missing – menu FreeVelo → Update Windows plugin.");

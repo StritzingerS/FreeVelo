@@ -96,7 +96,7 @@ namespace FreeVelo.UI
             }
 
             if (_uiPanel == null) _uiPanel = UiPanel.Create();
-            string key = AppSettings.Language + "|" + L.Stretch;
+            string key = AppSettings.Language + "|" + L.Stretch + "|" + _uiPanel.Desktop;
             if (_menu == null || key != _menuKey) BuildMenu(key);
             _menu.style.display = DisplayStyle.Flex;
             PlaceMenu();
@@ -158,7 +158,7 @@ namespace FreeVelo.UI
             }
 
             if (_uiPanel == null) _uiPanel = UiPanel.Create();
-            string key = AppSettings.Language + "|" + L.Stretch;
+            string key = AppSettings.Language + "|" + L.Stretch + "|" + _uiPanel.Desktop;
             if (_screen == null || _builtScreen != want || key != _screenKey)
             {
                 _screen?.RemoveFromHierarchy();
@@ -203,7 +203,8 @@ namespace FreeVelo.UI
             var scroll = new ScrollView(ScrollViewMode.Vertical)
             {
                 horizontalScrollerVisibility = ScrollerVisibility.Hidden,
-                verticalScrollerVisibility = ScrollerVisibility.Hidden,
+                // With a mouse a bar shows that there is more, and where; a finger just moves the page.
+                verticalScrollerVisibility = _uiPanel.Desktop && (classes == "fv-page" || classes == "fv-detail") ? ScrollerVisibility.Auto : ScrollerVisibility.Hidden,
                 touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped,
                 mouseWheelScrollSize = 60,
             };
@@ -221,7 +222,7 @@ namespace FreeVelo.UI
         /// Least width of the rail without the camera cut-out (dp; the stylesheet's .fv-rail has the same); a longer
         /// label (another language) makes it wider.
         /// </summary>
-        private const float RailWidth = 104;
+        private const float RailWidth = 104, NarrowRailWidth = 84;
 
         /// <summary>Full screen; the safe area as padding (the rail reaches the left edge, its items do not).</summary>
         private void PlaceMenu()
@@ -236,7 +237,7 @@ namespace FreeVelo.UI
             // inside a fixed width the labels were cut on both sides, owner's phone 30 Nov 2026).
             float inset = safe.x / s;
             _rail.style.paddingLeft = inset;
-            _rail.style.minWidth = RailWidth + inset;
+            _rail.style.minWidth = (_uiPanel.Narrow ? NarrowRailWidth : RailWidth) + inset;
         }
 
         private void BuildMenu(string key)

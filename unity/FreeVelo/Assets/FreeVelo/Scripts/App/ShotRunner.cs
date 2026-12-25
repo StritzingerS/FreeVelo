@@ -103,6 +103,9 @@ namespace FreeVelo.App
             /// <summary>The phone's density (2400 × 1080 at 400 dpi is about a 6.5" phone: 432 dp high).</summary>
             public float dpi = 400;
 
+            /// <summary>As a window on a PC instead of a phone (with "dpi": 96 for a Windows scaling of 100 %).</summary>
+            public bool desktop;
+
             /// <summary>0–2 for this shot (the rider's setting is restored afterwards); -1 = as set.</summary>
             public int textSize = -1;
 
@@ -446,7 +449,7 @@ namespace FreeVelo.App
 
                 var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-                panel.BeginShot(rt, Mathf.Max(80f, shot.dpi), shot.safeLeft);
+                panel.BeginShot(rt, Mathf.Max(80f, shot.dpi), shot.safeLeft, shot.desktop);
                 hud.ShotPage(shot.page, shot.category);
                 if (shot.silentS > 0) yield return Silence(shot.silentS);
                 if (shot.page == "devices" && shot.category == 1) FreeVelo.UI.Ui.Toast(L.Get("zwift_locked_hint"), 8f);

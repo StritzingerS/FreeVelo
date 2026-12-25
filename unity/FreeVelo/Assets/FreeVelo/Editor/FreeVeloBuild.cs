@@ -45,6 +45,7 @@ namespace FreeVelo.EditorTools
         {
             // The plugin settings must be in place before the build collects its plugins.
             FreeVeloWindowsPlugins.Configure();
+            FreeVeloWindowsPlugins.ConfigurePlayer();
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             var options = new BuildPlayerOptions

@@ -33,12 +33,16 @@ namespace FreeVelo.UI
         private VisualElement _rideRight;
         private VisualElement _rideTags;
         private VisualElement _rideBottom;
+        private VisualElement _rideMiddle;
+        private VisualElement _rideCentre;
+        private bool _rideNarrow;
 
         // Top
         private VisualElement _pauseIcon;
         private bool? _pauseShown;
         private VisualElement _metricBar;
         private readonly RideMetric[] _metrics = new RideMetric[6];
+        private const float NarrowMetricIcon = 24; // the icon beside the value and its margin (stylesheet)
         private Label _powerValue;
         private Label _powerSub;
         private int _powerKey = int.MinValue, _powerSubKey = int.MinValue, _powerColor = -1;
@@ -128,6 +132,7 @@ namespace FreeVelo.UI
         {
             if (!RideScreenWanted)
             {
+                if (_uiPanel != null) _uiPanel.Riding = false;
                 if (_rideRoot != null)
                 {
                     _rideRoot.RemoveFromHierarchy();
@@ -144,6 +149,7 @@ namespace FreeVelo.UI
 
             if (_uiPanel == null) _uiPanel = UiPanel.Create();
             string key = UiKey();
+            _uiPanel.Riding = true;
             if (_rideRoot == null || !ReferenceEquals(key, _rideKey)) BuildRideScreen(key);
             PlaceRideScreen();
             UpdateRide();
@@ -154,13 +160,34 @@ namespace FreeVelo.UI
             var size = _uiPanel.ScreenPixels;
             var safe = _uiPanel.SafeArea;
             float s = _uiPanel.Scale;
-            var padding = new Vector4(((size.y - safe.yMax) / s) + 12, (safe.y / s) + 16, (safe.x / s) + 16, ((size.x - safe.xMax) / s) + 16);
+            if (_uiPanel.Narrow != _rideNarrow) ArrangeRideScreen(_uiPanel.Narrow);
+            float edge = _rideNarrow ? 10 : 16;
+            var padding = new Vector4(((size.y - safe.yMax) / s) + (edge * 0.75f), (safe.y / s) + edge, (safe.x / s) + edge, ((size.x - safe.xMax) / s) + edge);
             if (padding == _ridePadding) return;
             _ridePadding = padding;
             _rideContent.style.paddingTop = padding.x;
             _rideContent.style.paddingBottom = padding.y;
             _rideContent.style.paddingLeft = padding.z;
             _rideContent.style.paddingRight = padding.w;
+        }
+
+        /// <summary>
+        /// A narrow window on a PC: no room for a centre between the two columns, so its chips and warnings go above
+        /// them and the emoji buttons below (the rest is in the stylesheet, .fv-narrow).
+        /// </summary>
+        private void ArrangeRideScreen(bool narrow)
+        {
+            _rideNarrow = narrow;
+            if (narrow)
+            {
+                _rideContent.Insert(_rideContent.IndexOf(_rideMiddle), _rideCentre);
+                _rideContent.Insert(_rideContent.IndexOf(_rideBottom), _emojiRow);
+            }
+            else
+            {
+                _rideMiddle.Insert(1, _rideCentre);
+                _rideCentre.Add(_emojiRow);
+            }
         }
 
         // ------------------------------------------------------------------ building
@@ -197,6 +224,8 @@ namespace FreeVelo.UI
             var middle = new VisualElement { pickingMode = PickingMode.Ignore };
             middle.AddToClassList("fv-r-middle");
             content.Add(middle);
+            _rideMiddle = middle;
+            _rideNarrow = false; // built for a wide screen, PlaceRideScreen rearranges it
 
             _rideLeft = Stack("fv-r-left");
             var leftColumn = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -206,6 +235,7 @@ namespace FreeVelo.UI
 
             var centre = BuildRideCentre();
             middle.Add(centre);
+            _rideCentre = centre;
 
             _rideRight = Stack("fv-r-right");
             var rightColumn = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -350,24 +380,34 @@ namespace FreeVelo.UI
                 (Icon.Timer, Theme.Text), (Icon.Distance, Theme.Info), (Icon.Ascent, Theme.Success),
                 (Icon.Speed, Theme.Text), (Icon.Cadence, Theme.Text), (Icon.Heart, Theme.HeartRed),
             };
+            // Three on each side of the power: side by side, or below each other in a narrow window.
+            VisualElement side = null;
             for (int i = 0; i < 6; i++)
             {
                 if (i == 3) _metricBar.Add(BuildPowerCell());
+                if (i % 3 == 0)
+                {
+                    side = new VisualElement { pickingMode = PickingMode.Ignore };
+                    side.AddToClassList("fv-r-metrics");
+                    _metricBar.Add(side);
+                }
+
                 var cell = new VisualElement { pickingMode = PickingMode.Ignore };
                 cell.AddToClassList("fv-r-metric");
                 cell.Add(TintedIcon(icons[i].Icon, icons[i].Color));
                 var value = RideText("fv-r-metric-value");
                 cell.Add(value);
-                _metricBar.Add(cell);
+                side.Add(cell);
                 _metrics[i] = new RideMetric { Value = value };
             }
 
-            _metricBar.RegisterCallback<GeometryChangedEvent>(_ => FitMetricFont());
+            _metrics[0].Value.parent.RegisterCallback<GeometryChangedEvent>(_ => FitMetricFont());
             top.Add(_metricBar);
 
             // The same width on the right, so the bar stays in the middle of the screen.
             var balance = new VisualElement { pickingMode = PickingMode.Ignore };
             balance.AddToClassList("fv-r-controls");
+            balance.AddToClassList("fv-r-balance");
             top.Add(balance);
             return top;
         }
@@ -388,13 +428,16 @@ namespace FreeVelo.UI
         /// <summary>
         /// One font size for all six values: the largest at which the widest value of each field fits its cell
         /// ("8:88:88", "188.8 km", "88.8 km/h"); it depends only on the bar's width, so it does not change while riding.
+        /// In a narrow window the icon stands beside the value, and three rows share the bar's height.
         /// </summary>
         private void FitMetricFont()
         {
             var cell = _metrics[0].Value.parent;
             float w = cell.contentRect.width;
             if (w <= 1) return;
-            float size = Mathf.Clamp(Mathf.Floor((w - 6) / 3.9f), 14, 36);
+            float size = _rideNarrow
+                ? Mathf.Clamp(Mathf.Floor((w - NarrowMetricIcon - 6) / 3.9f), 14, 22)
+                : Mathf.Clamp(Mathf.Floor((w - 6) / 3.9f), 14, 36);
             foreach (var m in _metrics)
             {
                 if (Mathf.Abs(m.Value.resolvedStyle.fontSize - size) > 0.5f) m.Value.style.fontSize = size;

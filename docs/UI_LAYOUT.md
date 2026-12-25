@@ -18,7 +18,7 @@ made text small on phones, and Unity calls IMGUI a legacy system not meant for r
 
 1. **Sizes in dp.** The panel is scaled by the screen's density (dpi / 160) and the rider's text size
    (Settings → App → Text size: 1×, 1.15×, 1.3×; `UiPanel.TextFactors`), so text has the same physical size on
-   every phone. Do not size things in pixels.
+   every phone. Do not size things in pixels. A PC is different, see "On a PC" below.
 2. **Flexbox, not positions.** Let rows and columns size from their content; avoid fixed widths and min-widths,
    the two ways an element can still overflow. Absolute positions only for layers (name tags, dialogs).
 3. **Charts** are drawn with `Painter2D` (`Kit.Canvas`); labels and grips that need text or touch are elements
@@ -44,6 +44,25 @@ It is on screen for an hour at a time, over the 3D world, on a phone that is alr
 - The perf line's `hud` time is the C# side of all UI updates (`Hud.LateUpdate`); UI Toolkit's own layout and
   drawing run in the panel's update and show in the total CPU time.
 
+### On a PC
+
+FreeVelo runs there in a window that can be any size, often beside a video. Until 25 December 2026 the PC showed a
+phone's picture blown up to the window, more than twice too big in full screen. Now `UiPanel.DesktopScale` decides:
+
+- **Size**: the scaling set in Windows (`Screen.dpi / 96`) × 0.9, so body text is about 14 px at 100 %. A larger window
+  shows more, not bigger things; only from about 1440 × 900 pixels on (at 100 %) everything grows a little, to be read
+  from the bike. Text size steps are larger than on the phone (1×, 1.2×, 1.45×).
+- **Too small for the layout** (menus 700 × 400 stylesheet pixels, the ride screen 480 wide): everything shrinks with
+  the window, nothing is cut.
+- **`fv-desktop`** on the root: lower buttons, an answer under the mouse (`:hover`), scroll bars on the pages. Put rules
+  that suit only a mouse there; on a phone `:hover` would stick after a tap.
+- **`fv-narrow`** on the root, below 880 stylesheet pixels (about 800 real ones at 100 %): narrower rail, no hints in the
+  settings list, and a different ride screen (`HudRide.ArrangeRideScreen`): the metrics in three rows left and right of
+  the power, the side columns next to each other, chips and warnings above them, emoji buttons below.
+- A window higher than wide shows at least 60° across (`FreeVeloApp`), otherwise little more than the rider's back is seen.
+
+The editor's Game view follows the build target: Android shows the phone, Windows the PC.
+
 ## The overflow check (`Kit/UiLayoutCheck.cs`)
 
 In the editor and in development builds, after each layout of a menu page, full-screen view or the ride screen
@@ -58,6 +77,9 @@ it where the category shows something (0 free ride, 1 workout, 2 climb, 3 juncti
 5 end-ride dialog, 6 group ride, 7 group ride with a workout); the ride is dropped afterwards, never saved. The
 group rides have made-up riders and emojis and no server (`GroupRideService.ShotBegin`; the rider's own lobby is
 put back). Give it `"wait": 4` so power and speed settle.
+
+`"desktop": true` with `"dpi": 96` shows the page as a window on a PC, e.g. `"width": 640, "height": 1032` for a third of
+a Full HD screen.
 
 What depends on the trainer can be shown too: `"trainer"` is `"none"`, `"sim"` (gets a grade) or `"neo"` (a simulated Tacx
 Neo that shifts itself), with `"bikeGear"` (chainring ÷ cog), `"bikeGearKnown"` (0 not at all, 1 from the last ride,
@@ -81,4 +103,5 @@ tablets.
 
 ## Possible next steps
 
+- The PC layouts in Unity: so far checked only in a browser, with this stylesheet and made-up content (25 Dec 2026).
 - A ride on a phone, and a real group ride with others (the shots have no server).

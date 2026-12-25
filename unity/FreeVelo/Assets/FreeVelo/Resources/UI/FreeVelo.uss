@@ -501,7 +501,7 @@
 .fv-summary-ftp > .fv-texts { flex-grow: 1; margin-right: var(--space-2); }
 /* At least a row of the middle stays visible on a low phone screen with large text (it scrolls there). */
 .fv-summary-body { flex-grow: 0; flex-shrink: 1; min-height: 64px; }
-/* Thin bar in the theme's colours (no arrow buttons). */
+/* Thin bar in the theme's colours (no arrow buttons); on a PC the menu pages have the same (end of this file). */
 .fv-summary-body .unity-scroller--vertical { width: 6px; margin-left: var(--space-2); border-width: 0; background-color: rgba(0, 0, 0, 0); }
 .fv-summary-body .unity-scroller__low-button, .fv-summary-body .unity-scroller__high-button { display: none; }
 .fv-summary-body .unity-base-slider__tracker { background-color: var(--surface-2); border-width: 0; border-radius: 3px; left: 0; right: 0; }
@@ -600,6 +600,7 @@
 .fv-r-controls { width: 108px; flex-direction: row; flex-shrink: 0; }
 .fv-r-control { width: 48px; height: 48px; margin-right: 6px; background-color: rgba(12, 16, 21, 0.88); }
 .fv-r-bar { flex-grow: 1; flex-shrink: 1; max-width: 810px; height: 92px; margin: 6px 12px 0 12px; flex-direction: row; background-color: rgba(12, 16, 21, 0.88); border-radius: var(--radius); }
+.fv-r-metrics { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; flex-direction: row; }
 .fv-r-metric { flex-grow: 1; flex-basis: 0; min-width: 0; align-items: center; justify-content: center; }
 .fv-r-metric > .fv-icon { width: 16px; height: 16px; margin-bottom: 2px; flex-shrink: 0; }
 .fv-r-metric-value { font-size: 30px; -unity-font-definition: url("../Fonts/Inter-Bold.ttf"); -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; }
@@ -717,3 +718,74 @@
 .fv-friend-request-icon { width: 24px; height: 24px; flex-shrink: 0; -unity-background-image-tint-color: var(--accent); }
 .fv-toast { max-width: 570px; margin: auto 24px 20px 24px; padding: 10px 20px; border-radius: 18px; background-color: var(--surface-3); }
 .fv-toast-text { -unity-text-align: middle-center; }
+
+/* ------------------------------------------------------------------ PC (UiPanel sets fv-desktop on the root) */
+/*
+  A window used with a mouse: Windows' own scaling instead of the phone's density, buttons a little lower, an answer
+  when the mouse is over something, a scroll bar on the pages. Phones never get these classes.
+*/
+
+.fv-desktop { --touch: 42px; }
+.fv-desktop .fv-seg-item { min-height: 34px; }
+.fv-desktop .fv-nav-item { min-height: 56px; }
+
+/* Full screen: lines stay readable instead of running across the whole monitor. */
+.fv-desktop .fv-page-content { max-width: 1400px; }
+.fv-desktop .fv-detail-content { max-width: 900px; }
+
+/* Under the mouse. Every kind of button again, because these rules are stronger than the plain ones. */
+.fv-desktop .fv-btn:hover:enabled { background-color: var(--surface-3); }
+.fv-desktop .fv-btn--ghost:hover:enabled { background-color: var(--surface-2); }
+.fv-desktop .fv-btn--primary:hover:enabled { background-color: #F05F22; }
+.fv-desktop .fv-btn--primary:active:enabled { background-color: var(--accent-dark); }
+.fv-desktop .fv-btn--danger:hover:enabled { background-color: rgba(255, 77, 94, 0.35); }
+.fv-desktop .fv-btn--strava:hover:enabled { background-color: #E04302; }
+.fv-desktop .fv-rail-item:hover { background-color: var(--surface); }
+.fv-desktop .fv-nav-item:hover { background-color: var(--surface-2); }
+.fv-desktop .fv-nav-item--selected:hover { background-color: rgba(255, 106, 43, 0.24); }
+.fv-desktop .fv-seg-item:hover > .fv-text { color: var(--text); }
+.fv-desktop .fv-option:hover { background-color: var(--surface-3); }
+.fv-desktop .fv-option--selected:hover { background-color: #2A2420; }
+.fv-desktop .fv-choice:hover { background-color: var(--surface-2); }
+.fv-desktop .fv-choice--selected:hover { background-color: #2A2420; }
+.fv-desktop .fv-ride:hover { background-color: var(--surface-2); }
+.fv-desktop .fv-day:hover { background-color: var(--surface-3); }
+.fv-desktop .fv-day--on:hover { background-color: var(--accent); }
+.fv-desktop .fv-r-emoji:hover { background-color: var(--surface-3); }
+
+/* Scroll bar of the pages, like the summary's. */
+.fv-desktop .unity-scroller--vertical { width: 8px; margin: 2px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.fv-desktop .unity-scroller__low-button, .fv-desktop .unity-scroller__high-button { display: none; }
+.fv-desktop .unity-base-slider__tracker { background-color: rgba(0, 0, 0, 0); border-width: 0; border-radius: 4px; left: 0; right: 0; }
+.fv-desktop .unity-base-slider__dragger { background-color: var(--surface-3); border-width: 0; border-radius: 4px; left: 0; right: 0; width: 8px; }
+.fv-desktop .unity-base-slider__drag-container { margin: 0; }
+
+/* ------------------------------------------------------------------ narrow window on a PC (beside a video) */
+
+.fv-narrow .fv-rail-item { min-width: 80px; }
+.fv-narrow .fv-rail-label { font-size: 12px; }
+.fv-narrow .fv-page-content, .fv-narrow .fv-detail-content { padding: var(--space-4); }
+.fv-narrow .fv-nav { padding: var(--space-4) var(--space-2); min-width: 180px; }
+.fv-narrow .fv-nav-item { min-height: 44px; }
+.fv-narrow .fv-nav-item .fv-hint { display: none; }
+.fv-narrow .fv-home-panel { width: 78%; }
+.fv-narrow .fv-home-fade { width: 60px; }
+
+/*
+  Ride screen: the metrics in three rows left and right of the power, the columns share the width, what is in the
+  centre otherwise goes above and below them (HudRide.ArrangeRideScreen).
+*/
+.fv-narrow .fv-r-balance { display: none; }
+.fv-narrow .fv-r-controls { width: 102px; }
+.fv-narrow .fv-r-bar { max-width: none; margin: 6px 0 0 9px; }
+.fv-narrow .fv-r-metrics { flex-direction: column; padding: 4px 4px 4px 12px; }
+.fv-narrow .fv-r-metric { flex-direction: row; justify-content: flex-start; }
+.fv-narrow .fv-r-metric > .fv-icon { margin: 0 8px 0 0; }
+.fv-narrow .fv-r-power { width: 30%; max-width: 160px; }
+/* As high as a chip also without one, so the cards below stay where they are when the grade comes and goes. */
+.fv-narrow .fv-r-centre { flex-grow: 0; flex-shrink: 0; flex-direction: row; flex-wrap: wrap; justify-content: center; min-height: 36px; margin: 15px 0 0 0; }
+.fv-narrow .fv-r-warning { margin: 0 4px 6px 4px; padding: 4px 16px; font-size: 15px; }
+.fv-narrow .fv-r-middle { justify-content: space-between; margin: 6px 0 9px 0; }
+.fv-narrow .fv-r-column { width: 49%; min-width: 0; }
+.fv-narrow .fv-r-emojis { align-self: center; margin: 0 0 9px 0; }
+.fv-narrow .fv-r-cue { max-width: 88%; }

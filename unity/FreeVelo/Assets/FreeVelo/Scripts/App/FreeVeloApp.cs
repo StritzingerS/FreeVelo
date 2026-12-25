@@ -64,6 +64,9 @@ namespace FreeVelo.App
         private void Awake()
         {
             Application.targetFrameRate = 60;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            gameObject.AddComponent<DesktopWindow>();
+#endif
 
             LandscapeOnly();
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
@@ -400,7 +403,11 @@ namespace FreeVelo.App
             }
             else
             {
-                _camera.fieldOfView = _fov;
+                // A window higher than wide (PC, beside a video): at least 60° across, or only the rider's back is
+                // left of the road. Never the case on a phone or tablet, held sideways.
+                float aspect = _camera.aspect;
+                _camera.fieldOfView = aspect >= 1f ? _fov
+                    : Mathf.Min(100f, 2f * Mathf.Atan(Mathf.Tan(_fov * 0.5f * Mathf.Deg2Rad) / Mathf.Max(0.3f, aspect)) * Mathf.Rad2Deg);
             }
         }
 

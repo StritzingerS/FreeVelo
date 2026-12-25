@@ -15,6 +15,16 @@ the platform parts differ.
 | During a ride | foreground service, screen on | neither screen nor PC go to sleep |
 | In the background | Kotlin background ticks | not needed: the app keeps running (Run In Background) |
 
+### The window
+
+FreeVelo runs in a normal window, so it fits beside a video (drag it to the screen's edge, or Windows key + ← / →). It
+starts at about half the screen's width, keeps running when another program has the focus, and remembers its size.
+Sizes follow the scaling set in Windows, not the window: a small window shows less, not smaller text, and only a very
+small one shrinks. Settings → App → Text size makes everything larger, for a monitor far from the bike. Details:
+[UI_LAYOUT.md](UI_LAYOUT.md), "On a PC".
+
+### Bluetooth
+
 The Windows plugin does what the Kotlin library does: scan without a filter (active scan, so the name in the
 scan response is seen), connect, discover services, subscribe in the same order (FTMS control point first), read
 feature / power range / battery, queue writes per device (write with response where the characteristic allows it),
@@ -67,7 +77,7 @@ local bicycle model; CI builds have the placeholder bike.
 1. Download `FreeVelo-Windows.zip`, right-click → *Extract all*, start `FreeVelo.exe`.
 2. Windows SmartScreen says "Windows protected your PC" (the app is not signed): *More info* → *Run anyway*.
    Only once per version.
-3. **Devices → Scan**, connect trainer, heart rate strap, Click. Alt+Enter switches between full screen and a window.
+3. **Devices → Scan**, connect trainer, heart rate strap, Click. Alt+Enter switches between a window and full screen.
 
 Settings, rides and logs are in `%USERPROFILE%\AppData\LocalLow\FreeVelo\FreeVelo`.
 
