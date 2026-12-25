@@ -523,6 +523,19 @@ namespace FreeVelo.UI
             // Camera motion: wider view with speed and roll in bends, or a calm camera.
             display.Add(Kit.Field(L.Get("camera_motion"), Kit.Segmented(b, new[] { L.Get("camera_calm"), L.Get("camera_normal") }, () => AppSettings.ReducedMotion ? 0 : 1, i => AppSettings.ReducedMotion = i == 0)));
             page.Add(display);
+
+            if (!_uiPanel.Desktop) return;
+            var keyboard = Kit.Card(L.Get("keyboard"), Icon.List);
+            keyboard.Add(Kit.Text(L.Get("keyboard_hint"), "fv-hint"));
+            foreach (string key in new[] { "key_space", "key_up_down", "key_left_right", "key_esc", "key_alt_enter" })
+            {
+                var row = Kit.Row("fv-key-row");
+                row.Add(Kit.Text(L.Get(key), "fv-body fv-strong fv-key"));
+                row.Add(Kit.Text(L.Get(key + "_does"), "fv-body fv-grow"));
+                keyboard.Add(row);
+            }
+
+            page.Add(keyboard);
         }
 
     }

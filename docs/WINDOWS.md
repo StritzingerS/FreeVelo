@@ -23,6 +23,19 @@ Sizes follow the scaling set in Windows, not the window: a small window shows le
 small one shrinks. Settings → App → Text size makes everything larger, for a monitor far from the bike. Details:
 [UI_LAYOUT.md](UI_LAYOUT.md), "On a PC".
 
+### Keys while riding
+
+| Key | Does |
+|---|---|
+| Space | pause, ride on |
+| ↑ / ↓ | harder / easier gear; in workout blocks with a target power, more / less intensity (like a Zwift Click) |
+| ← / → | the way on at a junction, while its card is shown |
+| Esc | "End this ride?"; then Enter ends it, Esc keeps riding |
+| Alt+Enter | full screen on / off (always) |
+
+Only when the FreeVelo window is the active one, and never together with Ctrl, Alt or the Windows key (Windows key + ←
+moves the window). The list is also in Settings → App. Code: `HudRide.ReadRideKeys`.
+
 ### Bluetooth
 
 The Windows plugin does what the Kotlin library does: scan without a filter (active scan, so the name in the

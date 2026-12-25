@@ -752,6 +752,12 @@
 .fv-desktop .fv-day:hover { background-color: var(--surface-3); }
 .fv-desktop .fv-day--on:hover { background-color: var(--accent); }
 .fv-desktop .fv-r-emoji:hover { background-color: var(--surface-3); }
+.fv-desktop .fv-r-option:hover { background-color: var(--surface-3); }
+.fv-desktop .fv-r-option--chosen:hover { background-color: var(--accent); }
+
+/* The list of keys (Settings → App). */
+.fv-key-row { margin-top: var(--space-3); align-items: flex-start; }
+.fv-key { width: 116px; flex-shrink: 0; white-space: nowrap; }
 
 /* Scroll bar of the pages, like the summary's. */
 .fv-desktop .unity-scroller--vertical { width: 8px; margin: 2px; border-width: 0; background-color: rgba(0, 0, 0, 0); }

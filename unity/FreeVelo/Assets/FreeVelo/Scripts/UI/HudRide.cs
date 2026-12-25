@@ -130,6 +130,7 @@ namespace FreeVelo.UI
         /// <summary>Shows and updates the ride screen while riding; removes it afterwards.</summary>
         private void UpdateRideScreen()
         {
+            if (_rideRoot != null && RideScreenWanted) ReadRideKeys(); // may end the ride
             if (!RideScreenWanted)
             {
                 if (_uiPanel != null) _uiPanel.Riding = false;
@@ -153,6 +154,40 @@ namespace FreeVelo.UI
             if (_rideRoot == null || !ReferenceEquals(key, _rideKey)) BuildRideScreen(key);
             PlaceRideScreen();
             UpdateRide();
+        }
+
+        /// <summary>
+        /// Keys while riding on a PC (listed in Settings → App): the same as the buttons on the screen. Not on Android,
+        /// where the back gesture arrives as Esc.
+        /// </summary>
+        private void ReadRideKeys()
+        {
+            var keys = UnityEngine.InputSystem.Keyboard.current;
+            if (keys == null || !_uiPanel.Desktop) return;
+            // Windows' own shortcuts: Windows key + arrows moves the window, Alt+Enter is full screen.
+            if (keys.leftMetaKey.isPressed || keys.rightMetaKey.isPressed || keys.altKey.isPressed || keys.ctrlKey.isPressed) return;
+
+            if (keys.escapeKey.wasPressedThisFrame) _confirmEnd = !_confirmEnd;
+            if (_confirmEnd)
+            {
+                // The dialog is open: nothing behind it reacts, as with the mouse.
+                if (keys.enterKey.wasPressedThisFrame || keys.numpadEnterKey.wasPressedThisFrame)
+                {
+                    _confirmEnd = false;
+                    _ride.EndRide();
+                }
+
+                return;
+            }
+
+            if (keys.spaceKey.wasPressedThisFrame) _ride.TogglePause();
+            if (keys.upArrowKey.wasPressedThisFrame) _ride.Shift(+1);
+            if (keys.downArrowKey.wasPressedThisFrame) _ride.Shift(-1);
+
+            // The options are in order from left to right; only while the junction card shows them.
+            int turn = (keys.rightArrowKey.wasPressedThisFrame ? 1 : 0) - (keys.leftArrowKey.wasPressedThisFrame ? 1 : 0);
+            var junction = turn != 0 && _junctionCard.parent != null ? _ride.NextJunction() : null;
+            if (junction != null) _ride.ChooseTurn(Mathf.Clamp(junction.Chosen + turn, 0, junction.Options.Count - 1));
         }
 
         private void PlaceRideScreen()
