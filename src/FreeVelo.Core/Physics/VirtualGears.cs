@@ -62,12 +62,17 @@ namespace FreeVelo.Core.Physics
         /// further. The resistance stays: the gear closest to the present ratio is on afterwards (with another number).
         /// Differences of up to 1 % are ignored, nobody feels them.
         /// </summary>
+        /// <param name="highest">The hardest ratio that the trainer can do.</param>
+        /// <param name="isRidden">
+        /// The trainer is doing the present gear. If it turns out to go further than thought, it already does so in the
+        /// hardest gear, so that one stays on.
+        /// </param>
         /// <returns>True if the gears changed.</returns>
-        public bool Fit(double highest)
+        public bool Fit(double highest, bool isRidden = false)
         {
             highest = Math.Max(2 * LowestRatio, Math.Min(HighestRatio, highest));
             if (Math.Abs((highest / Highest) - 1) < 0.01) return false;
-            double ratio = Ratio;
+            double ratio = isRidden && IsHardest && highest > Highest ? highest : Ratio;
             Spread(highest);
             Gear = NearestGear(ratio);
             return true;

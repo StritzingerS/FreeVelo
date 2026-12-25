@@ -181,6 +181,36 @@ public class NeoRideTests
         Assert.Equal(ride.Gears.Ratio, ride.Last(5).Applied, 0.06);
     }
 
+    [Theory]
+    [InlineData(28.0 / 11, 28.0 / 15)] // as on 2026-12-25: without noticing it, the four hardest gears are all the same
+    [InlineData(28.0 / 15, 28.0 / 18)]
+    [InlineData(28.0 / 15, 28.0 / 13)]
+    [InlineData(28.0 / 15, 28.0 / 11)] // two cogs at once
+    public void ChainMovedInAFreeRideIsNoticedInTheHardestGear(double before, double after)
+    {
+        var ride = new VirtualRide(before);
+        ride.Erg(60, 130);
+        ride.Gears.Set(ride.Gears.Count - 1);
+        ride.PressFor(85);
+        ride.Free(20);
+        double moved = ride.Neo.TimeS, noticed = 0;
+        ride.Neo.ChainGear = after;
+        ride.Free(45, () =>
+        {
+            if (noticed == 0 && Math.Abs((ride.Hub.ChainGear!.Value / after) - 1) < 0.02) noticed = ride.Neo.TimeS - moved;
+        });
+
+        foreach (string line in ride.Log.Where(l => l.Contains("Chain gear"))) _output.WriteLine(line);
+        _output.WriteLine($"noticed after {noticed:0} s");
+        Assert.InRange(noticed, 1, after > before * 1.3 ? 30 : 15);
+        Assert.Equal(Math.Min(5.5, VirtualNeo.CutOff * after), ride.Gears.Ratio, 0.06);
+        Assert.Equal(ride.Gears.Ratio, ride.Last(5).Applied, 0.06);
+
+        // The resistance never gives way because of it.
+        var gears = ride.Samples.Where(s => s.T > moved + 6).Select(s => s.Applied).ToList();
+        for (int i = 1; i < gears.Count; i++) Assert.True(gears[i] > gears[i - 1] * 0.97 && gears[i] > gears[0] * 0.95, $"{gears[i - 1]:0.00} -> {gears[i]:0.00}");
+    }
+
     [Fact]
     public void GearCheckGoesIntoTheLogAfterTheFreeRide()
     {
@@ -201,7 +231,7 @@ public class NeoRideTests
     [Fact]
     public void GearCheckShowsDeadGears()
     {
-        // As on 2026-12-21: remembered 28×15, but the chain is on the 21 – the log has to say that the gears did nothing.
+        // As on 2026-12-21: remembered 28×15, but the chain is on the 21 – the log has to say that a gear did nothing.
         var ride = new VirtualRide(28.0 / 21);
         ride.Hub.RememberChainGear(28.0 / 15);
         foreach (double gear in new[] { 2.5, 3.35, 3.9 })
@@ -214,9 +244,10 @@ public class NeoRideTests
         ride.Erg(5, 110);
         string line = Assert.Single(ride.Log, l => l.Contains("Gear check"));
         _output.WriteLine(line);
-        Assert.Contains("Gear check 2 of 3 not as sent: 2.49→2.", line);
+        Assert.Contains("Gear check 1 of 3 not as sent: 2.49→2.", line);
         Assert.Matches("3\\.3[56]→3\\.0[01] ✗", line);
-        Assert.Matches("3\\.9[01]→3\\.0[01] ✗", line);
+        Assert.DoesNotContain("3.9", line); // by then the chain was noticed: the hardest gear is 3.0 and not dead
+        Assert.Equal(3.0, ride.Gears.Ratio, 0.03);
     }
 
     [Fact]

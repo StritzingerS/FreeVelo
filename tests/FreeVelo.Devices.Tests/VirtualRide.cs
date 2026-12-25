@@ -114,7 +114,7 @@ internal sealed class VirtualRide
 
     private void Gear()
     {
-        if (Hub.HardestVirtualGear is double hardest) Gears.Fit(hardest);
+        if (Hub.HardestVirtualGear is double hardest) Gears.Fit(hardest, Hub.UsesTrainerShifting);
         Hub.SetVirtualGear(Gears.Ratio);
     }
 

@@ -73,6 +73,10 @@ public class NeoShiftingTests
     [InlineData(0.92, 32)] // and 8 % too many for 32 s, 2026-11-11
     [InlineData(2.0, 45)] // half the cadence for 45 s
     [InlineData(3.0, 45)] // a third
+    [InlineData(1.12, 12)] // 2026-12-21, 18:59:08
+    [InlineData(1.15, 5)] // 2026-11-18
+    [InlineData(0.86, 7)] // 2026-11-11
+    [InlineData(0.9, 8)] // and 8 minutes later
     public void SteadyMisreadsAreNoOtherCog(double factor, int seconds)
     {
         var reader = new ChainGearReader();
@@ -83,9 +87,10 @@ public class NeoShiftingTests
     }
 
     [Theory]
-    [InlineData(28.0 / 18, 30)] // 28×15 → 28×18: 17 % less
-    [InlineData(28.0 / 13, 30)]
-    [InlineData(28.0 / 21, 30)]
+    [InlineData(28.0 / 18, 13)] // 28×15 → 28×18: 17 % less
+    [InlineData(28.0 / 13, 13)]
+    [InlineData(28.0 / 11, 13)]
+    [InlineData(28.0 / 21, 13)]
     [InlineData(28.0 / 17, 30)] // 12 % less, as from the 21 to the 24 in the all-out minute of 2026-12-21
     [InlineData(28.0 / 16, 125)] // only one tooth: could be a misread, so it takes two minutes
     [InlineData(28.0 / 14, 125)]
@@ -95,6 +100,16 @@ public class NeoShiftingTests
         Feed(reader, 1.867, 200);
         Assert.True(Feed(reader, gear, within));
         Assert.Equal(gear, reader.Gear!.Value, 0.03);
+    }
+
+    [Fact]
+    public void TheFormerGearDoesNotComeBackWithTheNextOddReading()
+    {
+        var reader = new ChainGearReader();
+        Feed(reader, 1.867, 200);
+        Assert.True(Feed(reader, 2.545, 13));
+        foreach (double odd in new[] { 2.3, 5.1, 1.867, 3.2 }) Assert.False(reader.Add(odd));
+        Assert.Equal(2.545, reader.Gear!.Value, 0.03);
     }
 
     [Fact]

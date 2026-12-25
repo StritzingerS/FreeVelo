@@ -46,6 +46,15 @@ public class VirtualGearTests
         Assert.True(gears.Fit(4.85));
         Assert.InRange(gears.Ratio, 4.1, 4.35);
         Assert.Equal(4.85, gears.Highest, 3);
+
+        // Noticed while riding in the hardest gear: the trainer goes that far already, so nothing may give way.
+        gears.Set(23);
+        Assert.True(gears.Fit(5.3, isRidden: true));
+        Assert.Equal(5.3, gears.Ratio, 3);
+        gears.Set(20);
+        before = gears.Ratio;
+        Assert.True(gears.Fit(5.5, isRidden: true)); // any other gear is ridden exactly as it is
+        Assert.InRange(gears.Ratio / before, 0.96, 1.04);
     }
 
     [Theory]

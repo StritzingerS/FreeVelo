@@ -96,6 +96,9 @@ namespace FreeVelo.Devices.Session
         /// <summary>ERG targets are reduced while the cadence stays below this value.</summary>
         public const double LowCadenceRpm = 45;
 
+        /// <summary>Bike weight for the simulated road.</summary>
+        private const double BikeWeightKg = 8;
+
         private const long LowCadenceDelayMs = 3000;
         private const double LowCadenceFactor = 0.7;
         private const long SimMinIntervalMs = 1000;
@@ -146,6 +149,7 @@ namespace FreeVelo.Devices.Session
         private (long Ms, int Value)? _meterPowerValue;
         private (long Ms, double Value)? _trainerCadence;
         private readonly CadenceGlitchFilter _trainerCadenceFilter = new CadenceGlitchFilter();
+        private readonly TrainerCounters _counters = new TrainerCounters();
         private (long Ms, double Value)? _meterCadence;
         private (long Ms, double Value)? _trainerSpeed;
         private (long Ms, int Value)? _heartRate;
@@ -403,6 +407,7 @@ namespace FreeVelo.Devices.Session
                 TrainerProtocol = TrainerProtocol.None;
                 _trainerReady = false;
                 _neo = null;
+                _counters.Reset();
             }
 
             if (PowerMeterAddress == address) PowerMeterAddress = null;
@@ -412,7 +417,12 @@ namespace FreeVelo.Devices.Session
         private void SetTrainer(string address, TrainerProtocol protocol)
         {
             if (PowerMeterAddress == address) PowerMeterAddress = null;
-            if (TrainerAddress != address) _neo = null;
+            if (TrainerAddress != address)
+            {
+                _neo = null;
+                _counters.Reset();
+            }
+
             TrainerAddress = address;
             TrainerProtocol = protocol;
             Log?.Invoke($"{address}: trainer ({protocol})");
@@ -466,6 +476,7 @@ namespace FreeVelo.Devices.Session
             {
                 if (fec.PowerW.HasValue) _trainerPowerValue = (_protocolPowerMs = now, fec.PowerW.Value);
                 if (fec.CadenceRpm.HasValue) OnTrainerCadence(_protocolCadenceMs = now, fec.CadenceRpm.Value, Value(_trainerPowerValue, now, TrainerStaleAfterMs));
+                if (fec.PowerUpdates.HasValue && fec.PowerSum.HasValue) _counters.OnPower(now, fec.PowerUpdates.Value, fec.PowerSum.Value);
                 if (fec.SpeedKmh.HasValue) _trainerSpeed = (now, fec.SpeedKmh.Value);
                 if (fec.HeartRateBpm.HasValue) _trainerHeartRate = (now, fec.HeartRateBpm.Value);
                 if (fec.Page == 0x19 && fec.TrainerStatus.HasFlag(FecTrainerStatus.UserConfigurationRequired))
@@ -507,6 +518,11 @@ namespace FreeVelo.Devices.Session
 
                 if (isTrainer)
                 {
+                    if (cps.CumulativeCrankRevolutions.HasValue && cps.LastCrankEventTime.HasValue)
+                    {
+                        _counters.OnTurns(now, cps.CumulativeCrankRevolutions.Value, cps.LastCrankEventTime.Value, cps.CumulativeWheelRevolutions);
+                    }
+
                     // Trainers with a dedicated protocol report power there; CPS fills in while that is silent.
                     if (TrainerProtocol == TrainerProtocol.None || now - _protocolPowerMs > ProtocolPreferredMs) _trainerPowerValue = (now, cps.PowerW);
                     if (cadence.HasValue && now - _protocolCadenceMs > ProtocolPreferredMs)
@@ -542,6 +558,7 @@ namespace FreeVelo.Devices.Session
             }
 
             UpdateLive(now);
+            if (isTrainer) TellMissedRiding(now);
         }
 
         private void OnTrainerCadence(long now, double rpm, int? powerW)
@@ -550,12 +567,31 @@ namespace FreeVelo.Devices.Session
             _neo?.OnCadence(now, rpm, powerW ?? 0);
         }
 
+        /// <summary>
+        /// The trainer is back after some time without any data (radio disturbed, connection set up again): what was ridden
+        /// meanwhile, from its own counters. Only from trainers that count, i.e. at least crank turns.
+        /// </summary>
+        public event Action<MissedRiding>? MissedRidingCounted;
+
+        private void TellMissedRiding(long now)
+        {
+            if (!(_counters.Back(now) is { } missed)) return;
+            Log?.Invoke(FormattableString.Invariant($"Trainer silent for {missed.Seconds:0} s: {missed.PowerW} W, {missed.CadenceRpm} rpm meanwhile by its counters"));
+            MissedRidingCounted?.Invoke(missed);
+        }
+
         /// <summary>Combined live values (updated by <see cref="OnData"/> and <see cref="Tick"/>).</summary>
         public LiveData Live { get; } = new LiveData();
 
         private void UpdateLive(long now)
         {
             int? trainer = Value(_trainerPowerValue, now, TrainerStaleAfterMs);
+            if (!trainer.HasValue && Live.TrainerPowerW.HasValue)
+            {
+                bool erg = _ergMode && !double.IsNaN(_ergSent);
+                _counters.Lost(erg ? _ergSent : RecentPower(), Live.CadenceRpm ?? 0, erg ? null : SimulatedRoad());
+            }
+
             int? meter = Value(_meterPowerValue, now);
             Live.TrainerPowerW = trainer;
             Live.PowerMeterPowerW = meter;
@@ -761,6 +797,21 @@ namespace FreeVelo.Devices.Session
             while (_powerWindow.Count > 0 && now - _powerWindow.Peek().Ms > PowerWindowMs) _powerWindow.Dequeue();
         }
 
+        /// <summary>The road that the trainer simulates at the moment: speed (m/s) → power (W) that it takes; null if there is none.</summary>
+        private Func<double, double>? SimulatedRoad()
+        {
+            if (_ergMode || double.IsNaN(_simSentGrade)) return null;
+            double constant = (RiderWeightKg + BikeWeightKg) * 9.81 * ((_simSentGrade / 100) + _simCrr), air = 0.5 * _simCw;
+            return speed => Math.Max(0, (constant + (air * speed * speed)) * speed);
+        }
+
+        private double RecentPower()
+        {
+            double sum = 0;
+            foreach (var (_, w) in _powerWindow) sum += w;
+            return _powerWindow.Count > 0 ? sum / _powerWindow.Count : Live.PowerW ?? 0;
+        }
+
         /// <summary>The power swings a lot (real low cadence under high torque) rather than staying steady.</summary>
         private bool PowerPulsing(long now)
         {
@@ -860,7 +911,7 @@ namespace FreeVelo.Devices.Session
             if (!_shiftHandshakeSent)
             {
                 _shiftHandshakeSent = Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Handshake, "Zwift trainer handshake")
-                    && Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Physical(ratio, 8, RiderWeightKg), null);
+                    && Send(trainer, ZwiftController.SyncRxChar, ZwiftTrainer.Physical(ratio, BikeWeightKg, RiderWeightKg), null);
                 if (!_shiftHandshakeSent) return;
                 _resendNeeded = true;
             }
@@ -915,7 +966,7 @@ namespace FreeVelo.Devices.Session
 
         private void SendFecUserConfig(string trainer, long now)
         {
-            if (Send(trainer, TacxFec.TxCharacteristic, TacxFec.SetUserConfiguration(RiderWeightKg), null))
+            if (Send(trainer, TacxFec.TxCharacteristic, TacxFec.SetUserConfiguration(RiderWeightKg, BikeWeightKg), null))
             {
                 _fecUserConfigSentMs = now;
                 _fecUserConfigRequested = false;

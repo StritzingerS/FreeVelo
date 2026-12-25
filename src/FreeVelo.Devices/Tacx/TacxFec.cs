@@ -163,6 +163,12 @@ namespace FreeVelo.Devices.Tacx
         /// <summary>Instantaneous cadence in rpm (page 0x19).</summary>
         public int? CadenceRpm { get; private set; }
 
+        /// <summary>Number of power values so far, starts again at 256 (page 0x19).</summary>
+        public byte? PowerUpdates { get; private set; }
+
+        /// <summary>Sum of all power values so far, starts again at 65536 (page 0x19).</summary>
+        public ushort? PowerSum { get; private set; }
+
         /// <summary>Trainer status (page 0x19).</summary>
         public FecTrainerStatus TrainerStatus { get; private set; }
 
@@ -194,7 +200,13 @@ namespace FreeVelo.Devices.Tacx
                 {
                     if (page[2] != 0xFF) data.CadenceRpm = page[2];
                     int power = page[5] | ((page[6] & 0x0F) << 8);
-                    if (power != 0xFFF) data.PowerW = power;
+                    if (power != 0xFFF)
+                    {
+                        data.PowerW = power;
+                        data.PowerUpdates = page[1];
+                        data.PowerSum = (ushort)(page[3] | (page[4] << 8));
+                    }
+
                     data.TrainerStatus = (FecTrainerStatus)(page[6] >> 4);
                     break;
                 }

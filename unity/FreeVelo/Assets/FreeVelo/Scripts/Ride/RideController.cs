@@ -11,6 +11,7 @@ using FreeVelo.Core.Training;
 using FreeVelo.Core.Workouts;
 using FreeVelo.Core.World;
 using FreeVelo.Core.World.Gen;
+using FreeVelo.Devices.Session;
 using FreeVelo.Devices.Zwift;
 using FreeVelo.Net;
 using FreeVelo.Shared.Api;
@@ -70,14 +71,12 @@ namespace FreeVelo.Ride
     /// </summary>
     public sealed class RideController : MonoBehaviour
     {
-        private const float AutoPauseAfterS = 3f;
-
         private readonly RiderPhysics _physics = new RiderPhysics();
         private RideRecording _recording;
         private int _lastSegmentIndex = -1;
         private BleService _ble;
         private float _sampleTimer;
-        private float _idleTime;
+        private readonly RiderInput _rider = new RiderInput();
         private FtpTestKind? _ftpTest;
         private double _intensitySum;
         private int _intensitySeconds;
@@ -167,8 +166,19 @@ namespace FreeVelo.Ride
 
         public RouteSample Position => Route.Sample(DistanceM);
 
-        /// <summary>True while the rider does not pedal (time and workout stop).</summary>
-        public bool IsAutoPaused { get; private set; }
+        /// <summary>True while the rider does not pedal, or the trainer has been silent for too long (time and workout stop).</summary>
+        public bool IsAutoPaused => _rider.IsWaiting;
+
+        /// <summary>
+        /// Nothing comes from the trainer although the rider was pedalling (radio disturbed). The ride goes on for a while with
+        /// what they rode last; when the trainer is back, its counters tell what it really was.
+        /// </summary>
+        public bool IsTrainerSilent => State == RideState.Riding && _rider.IsEstimated;
+
+        /// <summary>Power and cadence that the ride goes by (as reported, or estimated while the trainer is silent).</summary>
+        public double PowerW => _rider.PowerW;
+
+        public double CadenceRpm => _rider.CadenceRpm;
 
         /// <summary>Paused by the user.</summary>
         public bool IsPaused { get; private set; }
@@ -217,6 +227,7 @@ namespace FreeVelo.Ride
         {
             _ble = ble;
             Route = route;
+            _ble.Hub.MissedRidingCounted += OnMissedRiding;
         }
 
         public void SetRoute(Route route)
@@ -279,7 +290,7 @@ namespace FreeVelo.Ride
             _lastElevation = null;
             Summary = null;
             IsPaused = false;
-            IsAutoPaused = false;
+            _rider.Reset();
             CueText = null;
 
             Engine = workout != null ? new WorkoutEngine(workout, AppSettings.FtpW) : null;
@@ -306,7 +317,7 @@ namespace FreeVelo.Ride
         }
 
         /// <summary>Spreads the gears up to what the trainer can do with the bike in its present gear, so none of them is dead.</summary>
-        private void FitGears() => Gears.Fit(_ble.Hub.HardestVirtualGear ?? VirtualGears.HighestRatio);
+        private void FitGears() => Gears.Fit(_ble.Hub.HardestVirtualGear ?? VirtualGears.HighestRatio, _ble.Hub.UsesTrainerShifting);
 
         public void TogglePause() => IsPaused = !IsPaused;
 
@@ -451,6 +462,8 @@ namespace FreeVelo.Ride
             }
         }
 
+        internal IReadOnlyList<RideSample> ShotSamples => _recording.Samples;
+
         /// <summary>Render shots: drops the ride without saving it, back on the road network like after a ride.</summary>
         internal void ShotDrop()
         {
@@ -551,16 +564,14 @@ namespace FreeVelo.Ride
             if (State != RideState.Riding || Route == null) return;
             _lastStepUtc = DateTime.UtcNow;
             var live = _ble.Hub.Live;
-            double power = live.PowerW ?? 0;
-            double cadence = live.CadenceRpm ?? 0;
+            _rider.Step(dt, live.PowerW, live.CadenceRpm, InErgBlock ? WorkoutState.TargetW : null, _ble.Hub.TrainerAddress != null);
+            double power = _rider.PowerW, cadence = _rider.CadenceRpm;
 
             UpdatePower3s(power);
             int shifts = System.Threading.Interlocked.Exchange(ref _pendingShift, 0);
             if (shifts != 0) Shift(shifts);
 
-            // Auto pause when the rider stops pedaling (keeps workout and recording aligned).
-            _idleTime = power <= 0 && cadence <= 0 ? _idleTime + dt : 0;
-            IsAutoPaused = _idleTime >= AutoPauseAfterS;
+            // The ride waits while the rider does not pedal (keeps workout and recording aligned).
             bool running = !IsPaused && !IsAutoPaused;
 
             var position = Route.Sample(DistanceM);
@@ -613,15 +624,16 @@ namespace FreeVelo.Ride
                     if (samples.Count > 0 && now < samples[samples.Count - 1].TimeUtc.AddSeconds(1)) now = samples[samples.Count - 1].TimeUtc.AddSeconds(1);
                     _recording.Add(new RideSample(
                         now,
-                        live.PowerW,
+                        _rider.ToRecord.PowerW,
                         live.HeartRateBpm,
-                        live.CadenceRpm.HasValue ? (int?)Mathf.RoundToInt((float)live.CadenceRpm.Value) : null,
+                        _rider.ToRecord.CadenceRpm,
                         _physics.SpeedMps,
                         RideDistanceM,
                         position.Y,
                         WorkoutState?.TargetW,
                         position.X,
-                        position.Z));
+                        position.Z,
+                        _rider.IsEstimated));
                 }
             }
 
@@ -808,12 +820,20 @@ namespace FreeVelo.Ride
             _ble.Hub.ResendOnNextTick(); // the trainer may hold a scheduled target: send ours again
         }
 
+        /// <summary>The trainer is back after a silence: what was really ridden meanwhile goes into the recording.</summary>
+        private void OnMissedRiding(MissedRiding missed)
+        {
+            if (State != RideState.Riding) return;
+            var end = DateTime.UtcNow.AddSeconds(-missed.EndedAgoS);
+            _recording.Fill(end.AddSeconds(-missed.Seconds), end, missed.PowerW, missed.CadenceRpm);
+        }
+
         private void CatchUp(DateTime fromUtc, double seconds)
         {
             if (IsPaused || Route == null) return;
             var live = _ble.Hub.Live;
             int? heartRate = live.HeartRateBpm;
-            int? cadence = live.CadenceRpm.HasValue ? (int?)Mathf.RoundToInt((float)live.CadenceRpm.Value) : null;
+            int? cadence = _rider.ToRecord.CadenceRpm;
             double lastPower = Power3s;
             if (lastPower <= 0 && (cadence ?? 0) <= 0) return; // the rider had stopped: auto pause covers the gap
 
@@ -844,7 +864,7 @@ namespace FreeVelo.Ride
 
                 time = time.AddSeconds(1);
                 if (samples.Count > 0 && time <= samples[samples.Count - 1].TimeUtc) time = samples[samples.Count - 1].TimeUtc.AddSeconds(1);
-                _recording.Add(new RideSample(time, (int)Math.Round(power), heartRate, cadence, _physics.SpeedMps, RideDistanceM, position.Y, WorkoutState?.TargetW, position.X, position.Z));
+                _recording.Add(new RideSample(time, (int)Math.Round(power), heartRate, cadence, _physics.SpeedMps, RideDistanceM, position.Y, WorkoutState?.TargetW, position.X, position.Z, isEstimated: true));
             }
 
             _lastStepUtc = fromUtc.AddSeconds((int)seconds);

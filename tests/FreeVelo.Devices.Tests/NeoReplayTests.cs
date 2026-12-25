@@ -1,6 +1,7 @@
 using FreeVelo.Devices.Ble;
 using FreeVelo.Devices.CyclingPower;
 using FreeVelo.Devices.Logging;
+using FreeVelo.Devices.Session;
 using FreeVelo.Devices.Tacx;
 using FreeVelo.Devices.Zwift;
 using Xunit.Abstractions;
@@ -47,6 +48,51 @@ public class NeoReplayTests
         double power = Median(errors.Select(e => Math.Abs(e.PowerW - e.RealPowerW)));
         _output.WriteLine($"without the limit: power off by {power:0} W (real average {errors.Average(e => e.RealPowerW):0} W, virtual {errors.Average(e => e.PowerW):0} W)");
         Assert.True(power > 150); // the right model is within 30 W
+    }
+
+    [Theory]
+    // In an ERG block, 18 s after the start of the excerpt from 28×15 to 28×11 (the app of that day: after 24 s).
+    [InlineData("tacx-neo2-dropout-2026-12-25.csv", 28.0 / 15, 28.0 / 11, 18, 14)]
+    // For a sprint back to 28×15. The hardest gear was on from 37.6 s; it was never noticed, so four gears felt the same.
+    [InlineData("tacx-neo2-chain-moved-2026-12-25.csv", 28.0 / 11, 28.0 / 15, 37.6, 15)]
+    // In the all-out minute nobody touched the chain: 28×21, whatever the trainer misread.
+    [InlineData("tacx-neo2-all-out-minute-2026-12-21.csv", 28.0 / 21, 28.0 / 21, 0, 0)]
+    [InlineData("tacx-neo2-free-ride-2026-11-18.csv", 28.0 / 15, 28.0 / 15, 0, 0)]
+    [InlineData("tacx-neo2-misread-2026-11-11.csv", 28.0 / 15, 28.0 / 15, 0, 0)]
+    public void ChainMovedInARealRideIsNoticedWithinSeconds(string file, double before, double after, double movedS, double withinS)
+    {
+        var ride = RecordedRide.Load(file);
+        long nowMs = ride.StartMs;
+        var found = new List<(double T, double Gear)>();
+        var hub = new DeviceHub(new VirtualNeo(before), () => nowMs);
+        hub.ChainGearChanged += (_, gear) => found.Add(((nowMs - ride.StartMs) / 1000.0, gear));
+        hub.OnReady(VirtualRide.Address, VirtualRide.NeoServices);
+        hub.RememberChainGear(before);
+        if (file.Contains("misread")) hub.SetVirtualGear(4.0899); // sent before the excerpt
+        foreach (var e in ride.Entries)
+        {
+            for (; nowMs + 250 <= e.TimestampMs; nowMs += 250) hub.Tick();
+            byte[] data = e.Payload;
+            if (e.Direction == BleLogDirection.Notify) hub.OnData(VirtualRide.Address, e.Characteristic, data);
+            else if (data[0] == 0xA4 && data[4] == 0x31) hub.SetErgTarget((data[10] | (data[11] << 8)) / 4);
+            else if (data[0] == 0x04 && data[1] == 0x2A && VirtualNeo.Fields(data, 3).TryGetValue(2, out ulong ratio))
+            {
+                hub.SetSimulation(0);
+                hub.SetVirtualGear(ratio / 10000.0);
+            }
+        }
+
+        foreach (var (t, gear) in found) _output.WriteLine($"{t:0.0} s: {gear:0.00}");
+        found.RemoveAll(f => Math.Abs((f.Gear / before) - 1) < 0.04 && f.T < Math.Max(movedS, 1000 * withinS)); // only confirmed
+        if (withinS == 0) Assert.All(found, f => Assert.Equal(before, f.Gear, 0.06));
+        else
+        {
+            Assert.NotEmpty(found);
+            Assert.InRange(found[0].T, movedS, movedS + withinS);
+            Assert.Equal(after, found[0].Gear, 0.04);
+        }
+
+        Assert.Equal(after, hub.ChainGear!.Value, 0.04);
     }
 
     private static double Median(IEnumerable<double> values)
