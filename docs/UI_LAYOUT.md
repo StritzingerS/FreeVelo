@@ -64,7 +64,9 @@ Neo that shifts itself), with `"bikeGear"` (chainring ÷ cog), `"bikeGearKnown"`
 2 read from the trainer) and `"virtualGears"` (0 off, 1 on). The ride categories 8 to 10 belong to it: 8 the hardest
 virtual gear, 9 half a minute before an all-out effort, 10 in that effort. `"gearCheck": true` in the request rides the
 app on the simulated Neo for a minute and a half and writes into the result's log which gears were chosen, what
-reached the pedals and what the app's own gear check says.
+reached the pedals and what the app's own gear check says. `"dropoutCheck": true` does the same for a trainer that can't be
+heard for half a minute, in a workout and in a free ride; `"silentS": 9` shows the ride screen in such a moment (from 6 s on;
+with 140 the ride has paused).
 
 `"clicks": "ready locked"` adds Zwift Click units in these states (for the devices page); with `"category": 1` that page
 also shows the hint that a tap on a locked one brings up.

@@ -53,6 +53,9 @@ to wake up.
       - The gear of the bike comes from the same counters outside virtual shifting (`ChainGearReader`, about half a
         minute of pedalling, remembered per trainer). If the virtual gears end below 4.0, the app says in the hardest gear,
         and before an all-out effort, that the bike should be shifted up.
+      - A chain moved to another cog in the middle of a ride is noticed after 10 to 15 s (two cogs harder at once: up to
+        25 s), in an ERG block as well as in the hardest virtual gears. Until 25 December it took 25 s or more; a sprint was
+        over before that, and its four hardest gears had all been the same.
       - When it misreads the cadence (half or a third) for more than about 2.5 s, it takes the resistance away, but only
         4.5 s after the misread began; the gear makes up for that at the same moment (`MisreadCorrection`).
       - After every free part the log says what arrived: `Gear check ok: 2.49→2.49 (30 s), …` (`GearCheck`).
@@ -86,7 +89,14 @@ to wake up.
         so is a strap that sends nothing for 30 s (`LinkCheck` in the Android plugin).
       - Unity's audio is off (checked before every Android build). FreeVelo has no sound, but with the audio on it most
         likely streamed silence to the headphones during every ride (from Unity's documentation, not measured).
-- [ ] Try that on the phone with the headphones on both phones (how: `TESTING.md`)
+- [x] Tried on the phone with the headphones on both phones (25 December): heart rate without a gap. The trainer and the
+      right Click were gone once for 45 s and came back by themselves
+- [x] A radio dropout of the trainer no longer stops the workout. In the ride of 25 December its data stayed away for 45 s;
+      the app took that for a rider who had stopped, and a block of 60 s became one of 86 s. Now the ride goes on for up to
+      two minutes with what was ridden last (`RiderInput`) and says so. When the trainer is back, its counters tell the real
+      power and cadence of the gap, and these go into the recording (`TrainerCounters`). Without such counters an ERG block
+      keeps its target there and a free ride has no values: a guess never becomes a best value or an FTP
+- [ ] The next dropout on the phone: the log has to say `Trainer silent for … s: … W, … rpm meanwhile by its counters`
 - [x] Built-in virtual shifting on the Neo 2: every command is answered (2026-11-10). That was no proof: until
       22 December every gear was 1.36 × too heavy (sent relative to 42×14 instead of absolute) and the ones above the limit
       did nothing

@@ -8,8 +8,9 @@ namespace FreeVelo.Core.Recording
     public readonly struct RideSample
     {
         public RideSample(DateTime timeUtc, int? powerW, int? heartRateBpm, int? cadenceRpm, double speedMps, double distanceM, double altitudeM, int? targetW,
-            double? worldX = null, double? worldZ = null)
+            double? worldX = null, double? worldZ = null, bool isEstimated = false)
         {
+            IsEstimated = isEstimated;
             WorldX = worldX;
             WorldZ = worldZ;
             TimeUtc = timeUtc;
@@ -44,6 +45,13 @@ namespace FreeVelo.Core.Recording
 
         /// <summary>ERG target at that time (not written to FIT records).</summary>
         public int? TargetW { get; }
+
+        /// <summary>Nothing came from the trainer in this second: power and cadence are assumed or missing (see <see cref="RideRecording.Fill"/>).</summary>
+        public bool IsEstimated { get; }
+
+        /// <summary>The same second with power and cadence known after all.</summary>
+        internal RideSample With(int powerW, int cadenceRpm) =>
+            new RideSample(TimeUtc, powerW, HeartRateBpm, cadenceRpm, SpeedMps, DistanceM, AltitudeM, TargetW, WorldX, WorldZ);
     }
 
     /// <summary>A lap: samples from <see cref="StartIndex"/> up to the next lap.</summary>
@@ -116,6 +124,22 @@ namespace FreeVelo.Core.Recording
         {
             if (_laps.Count == 0) _laps.Add(new RideLap(0, null));
             _samples.Add(sample);
+        }
+
+        /// <summary>
+        /// The trainer was silent between these two times, and afterwards its counters say what was really ridden on average:
+        /// this goes into the seconds without data, and into the ones before in which the last value was held on to. Nothing
+        /// happens if there are none because another device went on sending. Returns the number of seconds filled.
+        /// </summary>
+        public int Fill(DateTime fromUtc, DateTime toUtc, int powerW, int cadenceRpm)
+        {
+            int end = _samples.Count;
+            while (end > 0 && _samples[end - 1].TimeUtc >= toUtc) end--;
+            int start = end;
+            while (start > 0 && _samples[start - 1].TimeUtc > fromUtc) start--;
+            if (!_samples.Skip(start).Take(end - start).Any(s => s.IsEstimated)) return 0;
+            for (int i = start; i < end; i++) _samples[i] = _samples[i].With(powerW, cadenceRpm);
+            return end - start;
         }
 
         /// <summary>Starts a new lap with the next sample.</summary>

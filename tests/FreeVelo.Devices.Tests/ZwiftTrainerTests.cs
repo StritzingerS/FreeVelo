@@ -213,13 +213,13 @@ public class ZwiftTrainerTests
         _hub.SetSimulation(0);
         _hub.SetVirtualGear(hardest);
         Pedal(100, 4000, 600);
-        Assert.InRange(Ratio(LastGear()), 1.05 * hardest, 1.15 * hardest); // a little reserve, so a chain moved to a smaller cog shows
+        Assert.InRange(Ratio(LastGear()), 1.2 * hardest, 1.3 * hardest); // some reserve, so a chain moved to a smaller cog shows
         Pedal(50, 250, 600);
         Assert.InRange(Ratio(LastGear()), 2 * hardest, 9);
         Pedal(100, 8000, 600);
         Assert.InRange(Ratio(LastGear()), 2 * hardest, 9);
         Pedal(100, 2000, 600);
-        Assert.InRange(Ratio(LastGear()), 1.05 * hardest, 1.15 * hardest);
+        Assert.InRange(Ratio(LastGear()), 1.2 * hardest, 1.3 * hardest);
     }
 
     private void Pedal(int rpm, int ms, int power = 120)

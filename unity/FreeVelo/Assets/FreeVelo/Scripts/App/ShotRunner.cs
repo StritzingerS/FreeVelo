@@ -132,6 +132,9 @@ namespace FreeVelo.App
 
             /// <summary>Zwift Click units for this shot, "ready" or "locked", separated by a space (the simulator has none).</summary>
             public string clicks = "";
+
+            /// <summary>The trainer can't be heard for this many seconds before the picture (what is beyond 10 s goes faster).</summary>
+            public float silentS;
         }
 
         [Serializable]
@@ -151,6 +154,12 @@ namespace FreeVelo.App
             /// app's own gear check go into the result's log.
             /// </summary>
             public bool gearCheck;
+
+            /// <summary>
+            /// After the shots: the real app rides on the simulated Neo, once in a workout and once with virtual gears, and can't hear
+            /// it for half a minute: the ride has to go on, and the recording has to show what was ridden meanwhile.
+            /// </summary>
+            public bool dropoutCheck;
         }
 
         [Serializable]
@@ -185,6 +194,8 @@ namespace FreeVelo.App
         {
             Time.captureDeltaTime = 0f;
             FreeVeloApp.CameraOverride = null;
+            SimulatedBleBackend.IsSilent = false;
+            Time.timeScale = 1f;
             Application.runInBackground = _runInBackground;
         }
 
@@ -218,6 +229,7 @@ namespace FreeVelo.App
                     if (request.ui != null && request.ui.Count > 0) yield return ShootUi(request, result);
                     if (request.benchmark) yield return RunBenchmark(result);
                     if (request.gearCheck) yield return RunGearCheck(result);
+                    if (request.dropoutCheck) yield return RunDropoutCheck(result);
                 }
             }
 
@@ -348,6 +360,59 @@ namespace FreeVelo.App
             yield return UseTrainer("sim", 0, 0, result);
         }
 
+        /// <summary>The trainer is heard for some seconds, then no more; the time beyond 10 s runs faster.</summary>
+        private static IEnumerator Silence(float seconds)
+        {
+            yield return new WaitForSecondsRealtime(4);
+            SimulatedBleBackend.IsSilent = true;
+            yield return new WaitForSecondsRealtime(Mathf.Min(seconds, 10));
+            if (seconds <= 10) yield break;
+            Time.timeScale = 7f;
+            yield return new WaitForSeconds(seconds - 10);
+            Time.timeScale = 1f;
+        }
+
+        private static IEnumerator RunDropoutCheck(Result result)
+        {
+            var ble = FindAnyObjectByType<BleService>();
+            var ride = FindAnyObjectByType<FreeVelo.Ride.RideController>();
+            bool gearsOn = AppSettings.VirtualGears;
+            float riderW = SimulatedBleBackend.RiderPowerW;
+            AppSettings.VirtualGears = true;
+            yield return UseTrainer("neo", 28.0 / 15, 1, result);
+            foreach (bool workout in new[] { true, false })
+            {
+                string name = workout ? "workout" : "free ride", before = ble.Log.FirstOrDefault(); // newest first
+                SimulatedBleBackend.RiderPowerW = 180;
+                ride.StartRide(workout ? WorkoutStore.Library.Templates.First(t => t.Id == "sweetspot-3x15") : null);
+                yield return new WaitForSecondsRealtime(12);
+
+                double from = ride.ElapsedS, started = Time.realtimeSinceStartup;
+                int samples = ride.ShotSamples.Count;
+                SimulatedBleBackend.IsSilent = true;
+                SimulatedBleBackend.RiderPowerW = 260; // free ride: harder than the app can know
+                yield return new WaitForSecondsRealtime(30);
+                bool told = ride.IsTrainerSilent;
+                SimulatedBleBackend.IsSilent = false;
+                yield return new WaitForSecondsRealtime(6);
+
+                double rode = ride.ElapsedS - from, passed = Time.realtimeSinceStartup - started;
+                var gap = ride.ShotSamples.Skip(samples + 3).Take(24).ToList();
+                double watts = gap.Average(s => s.PowerW ?? 0), wanted = workout ? ride.ShotSamples[samples - 1].TargetW ?? 0 : 260;
+                result.log.Add(FormattableString.Invariant($"dropout, {name}: rode {rode:0.0} of {passed:0.0} s, recorded {ride.ShotSamples.Count - samples} s, in the gap {watts:0} W (really {wanted:0}), {gap.Average(s => s.CadenceRpm ?? 0):0} rpm, {gap.Count(s => s.IsEstimated)} s guessed"));
+                result.log.AddRange(ble.Log.TakeWhile(l => !ReferenceEquals(l, before)).Where(l => l.Contains("silent")).Reverse());
+                if (!told) result.errors.Add($"dropout, {name}: the app did not notice that the trainer is silent");
+                if (Math.Abs(rode - passed) > 1 || Math.Abs(ride.ShotSamples.Count - samples - passed) > 2) result.errors.Add($"dropout, {name}: the ride did not go on");
+                if (Math.Abs(watts - wanted) > 8 || gap.Any(s => s.IsEstimated)) result.errors.Add($"dropout, {name}: wrong power recorded");
+                ride.ShotDrop();
+                yield return null;
+            }
+
+            SimulatedBleBackend.RiderPowerW = riderW;
+            AppSettings.VirtualGears = gearsOn;
+            yield return UseTrainer("sim", 0, 0, result);
+        }
+
         private static IEnumerator ShootUi(Request request, Result result)
         {
             var hud = FindAnyObjectByType<FreeVelo.UI.Hud>();
@@ -383,6 +448,7 @@ namespace FreeVelo.App
                 var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
                 panel.BeginShot(rt, Mathf.Max(80f, shot.dpi), shot.safeLeft);
                 hud.ShotPage(shot.page, shot.category);
+                if (shot.silentS > 0) yield return Silence(shot.silentS);
                 if (shot.page == "devices" && shot.category == 1) FreeVelo.UI.Ui.Toast(L.Get("zwift_locked_hint"), 8f);
                 for (int f = 0; f < 5; f++) yield return null; // layout, drawing
                 yield return new WaitForSecondsRealtime(Mathf.Clamp(shot.wait, 0.5f, 20f)); // the overflow check runs once the layout has settled
@@ -404,6 +470,7 @@ namespace FreeVelo.App
                 }
 
                 for (int i = known; i < FreeVelo.UI.UiCheck.Problems.Count; i++) result.log.Add(shot.name + ": " + FreeVelo.UI.UiCheck.Problems[i]);
+                SimulatedBleBackend.IsSilent = false;
                 panel.EndShot();
                 Destroy(rt);
                 Destroy(tex);

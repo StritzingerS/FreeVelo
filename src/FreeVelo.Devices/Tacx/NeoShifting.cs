@@ -20,9 +20,10 @@ namespace FreeVelo.Devices.Tacx
 
         /// <summary>
         /// The hardest gear is sent this much bigger. With the chain gear read correctly nobody feels it (the Neo stops at its
-        /// limit); if the chain was moved to a smaller cog, the readings show it.
+        /// limit, also when nearly twice as much was sent); if the chain was moved to the next smaller cog (14 to 20 %
+        /// harder), the readings show it at once.
         /// </summary>
-        private const double Reserve = 1.1;
+        private const double Reserve = 1.25;
 
         /// <summary>
         /// No bike is in a gear so easy that the limit would be below this (28×42). A lighter virtual gear that arrives even
@@ -83,8 +84,8 @@ namespace FreeVelo.Devices.Tacx
             // A virtual gear shows the chain gear only at the limit: less than sent arrives.
             if (ratio.Value < _sent * (1 - GearCheck.Tolerance)) return ratio.Value >= LowestLimit && _chain.Add(ratio.Value / CutOff);
 
-            // The hardest gear is sent a bit bigger than the supposed limit: if the trainer does that too, the limit is higher.
-            if (ratio.Value > HardestGear * (1 + GearCheck.Tolerance)) return _chain.Add(ratio.Value / CutOff, atLeast: true);
+            // The hardest gear is sent bigger than the supposed limit: if the trainer does even that, the limit is higher.
+            if (_sent > HardestGear * (1 + GearCheck.Tolerance)) return _chain.Add(ratio.Value / CutOff, atLeast: true);
 
             _chain.Confirm();
             return false;
