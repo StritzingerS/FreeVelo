@@ -177,6 +177,9 @@ namespace FreeVelo.Ble
 
             [Preserve]
             public void onError(string address, string message) => _cb.OnError(address, message);
+
+            [Preserve]
+            public void onLog(string address, string message) => _cb.OnLog(address, message);
         }
     }
 }

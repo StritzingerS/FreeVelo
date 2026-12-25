@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,6 +29,8 @@ internal class GattConnection(
     private val listener: BleListener,
     private val byteLog: ByteLog?,
     private val handler: Handler,
+    /** Bluetooth headphones are connected to the phone (they need radio time too). */
+    private val headphonesConnected: () -> Boolean = { false },
 ) {
     private sealed class Op {
         data class Subscribe(val characteristic: BluetoothGattCharacteristic, val indicate: Boolean) : Op()
@@ -48,11 +51,38 @@ internal class GattConnection(
     private var reconnectAttempts = 0
     private var services: Set<UUID> = emptySet()
 
+    /** A trainer (FTMS or Tacx FE-C): keeps the short connection interval after the set-up (see [wantedPriority]). */
+    private var isTrainer = false
+
+    /** Discovery and subscriptions of the current link are done. */
+    private var setUpDone = false
+
+    /** The connection priority Android accepted on the current link; null: none asked for yet. */
+    private var priority: Int? = null
+
+    /** When the link came up and when its services were known ([SystemClock.elapsedRealtime]), for the set-up times. */
+    private var connectedAtMs = 0L
+    private var discoveredAtMs = 0L
+
     /** Failed attempts to start [current] (the stack was still busy). */
     private var startFailures = 0
 
     /** Operations that timed out one after the other: the link or the stack is stuck. */
     private var timeoutsInARow = 0
+
+    /** Finds links that are up but useless: no services, or a strap that sends nothing. */
+    private val check = LinkCheck()
+
+    /** Looks every few seconds whether a connected strap still sends; does nothing for other devices. */
+    private val watch = object : Runnable {
+        override fun run() {
+            if (check.isSilent(SystemClock.uptimeMillis())) {
+                forceReconnect("Connected, but no heart rate")
+            } else {
+                handler.postDelayed(this, WATCH_INTERVAL_MS)
+            }
+        }
+    }
 
     private val opTimeout = Runnable {
         val op = current ?: return@Runnable
@@ -123,6 +153,7 @@ internal class GattConnection(
         handler.removeCallbacks(retryStart)
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(discover)
+        handler.removeCallbacks(watch)
         queue.clear()
         current = null
         gatt?.let {
@@ -176,6 +207,7 @@ internal class GattConnection(
             }
             is Op.Read -> g.readCharacteristic(op.characteristic)
             Op.Ready -> {
+                onSetUpDone(g)
                 listener.onConnectionStateChanged(address, ConnectionState.READY)
                 listener.onReady(address, services)
                 current = null
@@ -231,6 +263,21 @@ internal class GattConnection(
         handleDisconnect(g, BluetoothGatt.GATT_SUCCESS)
     }
 
+    /**
+     * The search for the services ended without an error, but the list is empty or incomplete ([problem]): connect
+     * again. Android keeps its own copy of the list and could answer with it the next time too, so that is dropped
+     * first (a hidden method; without it on some phone, the new connection has to do).
+     */
+    private fun setUpFailed(g: BluetoothGatt, problem: String) {
+        logLink("$problem after ${seconds(SystemClock.elapsedRealtime() - connectedAtMs)} s (${g.services.size} services)")
+        try {
+            g.javaClass.getMethod("refresh").invoke(g)
+        } catch (e: ReflectiveOperationException) {
+            logLink("services not refreshed: $e")
+        }
+        forceReconnect(problem)
+    }
+
     private fun describe(op: Op): String = when (op) {
         is Op.Subscribe -> GattUuids.shortName(op.characteristic.uuid)
         is Op.Write -> GattUuids.shortName(op.characteristic.uuid)
@@ -278,8 +325,11 @@ internal class GattConnection(
     private fun setUp(g: BluetoothGatt) {
         val characteristics = g.services.flatMap { it.characteristics }
         services = g.services.map { it.uuid }.toSet()
+        discoveredAtMs = SystemClock.elapsedRealtime()
         byteLog?.comment(describeGatt(g))
-        if (GattUuids.FITNESS_MACHINE_SERVICE in services || GattUuids.TACX_FEC_SERVICE in services) requestHighPriority(g)
+        isTrainer = GattUuids.FITNESS_MACHINE_SERVICE in services || GattUuids.TACX_FEC_SERVICE in services
+        // Refused when the link came up (a parameter update still running, say): asked once more.
+        applyPriority(g)
 
         for (uuid in GattUuids.SUBSCRIBE) {
             val ch = characteristics.firstOrNull { it.uuid == uuid } ?: continue
@@ -320,16 +370,57 @@ internal class GattConnection(
     }
 
     /**
-     * A trainer gets the short connection interval (7.5–15 ms instead of Android's default 30–50 ms): it sends 10+
-     * notifications a second (FE-C, Cycling Power and Zwift data on a Neo) and takes every command. With more
-     * chances per second a link with interference catches up instead of falling seconds behind (seen on a Neo:
-     * 2–12 s between notifications for a minute and a half). Costs a little battery on phone and trainer; heart
-     * rate straps and controllers stay on the default. Asked again after every reconnect (Android forgets it).
+     * Every link starts on the short connection interval (7.5–15 ms instead of Android's default 30–50 ms): service
+     * discovery and the subscriptions are a hundred or more request/answer pairs, each waiting for the next
+     * connection event. A Tacx Neo with its many services took 17 s from CONNECTED to READY on the default interval
+     * (a heart rate strap 2 s); the "set up in" line in the app's log shows the times now. Asked for before discovery,
+     * after every reconnect (Android forgets it).
+     *
+     * After the set-up a trainer keeps it: it sends 10+ notifications a second (FE-C, Cycling Power and Zwift data on
+     * a Neo) and takes every command; with more chances per second a link with interference catches up instead of
+     * falling seconds behind (seen on a Neo: 2–12 s between notifications for a minute and a half). Heart rate straps
+     * and controllers go back to the default: they send once a second.
+     *
+     * Except while Bluetooth headphones are connected: audio takes radio time at fixed slots, and a trainer holding a
+     * connection event every 7.5–15 ms on top of that left the heart rate strap too little (lost connection, not back
+     * for over a minute, fine with the headphones off). Then the trainer goes to the default interval too, which
+     * still carries its data easily (several packets per connection event), and back when the headphones are gone.
      */
-    private fun requestHighPriority(g: BluetoothGatt) {
-        val ok = g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
-        logLink(if (ok) "high connection priority requested" else "high connection priority refused")
+    private fun wantedPriority(): Int = when {
+        !setUpDone -> BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        isTrainer && !headphonesConnected() -> BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        else -> BluetoothGatt.CONNECTION_PRIORITY_BALANCED
     }
+
+    /** Asks Android for [wantedPriority] if the link is not on it yet. */
+    private fun applyPriority(g: BluetoothGatt) {
+        val wanted = wantedPriority()
+        if (wanted == priority) return
+        val ok = g.requestConnectionPriority(wanted)
+        val name = if (wanted == BluetoothGatt.CONNECTION_PRIORITY_HIGH) "high" else "balanced"
+        logLink(if (ok) "$name connection priority requested" else "$name connection priority refused")
+        if (ok) priority = wanted
+    }
+
+    /** Bluetooth headphones connected or disconnected: the trainer's link gives up or takes back its radio time. */
+    fun onHeadphonesChanged() {
+        val g = gatt ?: return
+        if (setUpDone) applyPriority(g)
+    }
+
+    /** The set-up is done: the priority for riding, and the set-up times in the app's log. */
+    private fun onSetUpDone(g: BluetoothGatt) {
+        setUpDone = true
+        applyPriority(g)
+        val now = SystemClock.elapsedRealtime()
+        val discovery = seconds(discoveredAtMs - connectedAtMs)
+        val total = seconds(now - connectedAtMs)
+        val message = "set up in $total s (services $discovery s, ${services.size} services)"
+        logLink(message)
+        listener.onLog(address, message)
+    }
+
+    private fun seconds(ms: Long): String = "%.1f".format(Locale.ROOT, ms / 1000.0)
 
     /** A timestamped note about the link in the byte log (the comment lines have no time column). */
     private fun logLink(text: String) {
@@ -341,9 +432,11 @@ internal class GattConnection(
         handler.removeCallbacks(opTimeout)
         handler.removeCallbacks(retryStart)
         handler.removeCallbacks(discover)
+        handler.removeCallbacks(watch)
         queue.clear()
         current = null
         timeoutsInARow = 0
+        setUpDone = false
         g.close()
         if (gatt === g) gatt = null
         if (closed) return
@@ -357,13 +450,16 @@ internal class GattConnection(
 
     private fun scheduleReconnect() {
         handler.removeCallbacks(reconnect)
-        val delay = minOf(MAX_RECONNECT_DELAY_MS, RECONNECT_BASE_DELAY_MS shl minOf(reconnectAttempts, 4))
+        // A device that connects but cannot be set up waits longer each time as well.
+        val failures = maxOf(reconnectAttempts, check.failedSetUps - 1)
+        val delay = minOf(MAX_RECONNECT_DELAY_MS, RECONNECT_BASE_DELAY_MS shl minOf(failures, 4))
         reconnectAttempts++
         handler.postDelayed(reconnect, delay)
     }
 
     private fun handleData(characteristic: UUID, data: ByteArray, direction: ByteLog.Direction) {
         byteLog?.append(address, characteristic, direction, data)
+        if (characteristic == GattUuids.HEART_RATE_MEASUREMENT) check.onHeartRate(SystemClock.uptimeMillis())
         listener.onCharacteristicData(address, characteristic, data)
     }
 
@@ -376,7 +472,16 @@ internal class GattConnection(
                 }
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     reconnectAttempts = 0
+                    connectedAtMs = SystemClock.elapsedRealtime()
+                    discoveredAtMs = connectedAtMs
+                    setUpDone = false
+                    priority = null
+                    check.onConnected(SystemClock.uptimeMillis())
+                    handler.removeCallbacks(watch)
+                    handler.postDelayed(watch, WATCH_INTERVAL_MS)
                     listener.onConnectionStateChanged(address, ConnectionState.CONNECTED)
+                    // Fast interval for the set-up (see wantedPriority); the update is done before discovery starts.
+                    applyPriority(g)
                     // Short delay improves discovery reliability on some phones.
                     handler.postDelayed(discover, DISCOVERY_DELAY_MS)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
@@ -406,7 +511,9 @@ internal class GattConnection(
             handler.post {
                 if (closed || g !== gatt) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS) {
-                    setUp(g)
+                    // "Success" can also come with an empty list (see LinkCheck).
+                    val problem = check.problem(g.services.flatMap { it.characteristics }.map { it.uuid }.toSet())
+                    if (problem == null) setUp(g) else setUpFailed(g, problem)
                 } else {
                     listener.onError(address, "Service discovery failed (status $status)")
                     g.disconnect()
@@ -498,5 +605,6 @@ internal class GattConnection(
         const val DISCOVERY_DELAY_MS = 300L
         const val RECONNECT_BASE_DELAY_MS = 2_000L
         const val MAX_RECONNECT_DELAY_MS = 30_000L
+        const val WATCH_INTERVAL_MS = 5_000L
     }
 }

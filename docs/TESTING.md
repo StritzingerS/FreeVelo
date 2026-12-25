@@ -10,6 +10,42 @@
 The protocol parsers exist twice (C# for the Unity app, minimal Kotlin for the test app);
 both are tested with the **same byte vectors**.
 
+### Virtual gears on the Tacx Neo
+
+The trainer's answers prove nothing (it says "ok" to gears that it does not do), so the tests look at what reaches the
+pedals:
+
+- `VirtualNeo` is a stand-in for the Neo 2: it takes the app's commands and turns pedal torque into speed and power.
+  `NeoReplayTests` keep it honest: fed with what went into the real one in three recorded rides, it has to report the
+  same speed and power.
+- `NeoRideTests` ride on it with a rider who pedals unevenly and whose cadence follows from effort and resistance. Each of
+  the 24 gears has to feel like the same gear on the road, the all-out minute has to keep its power, cadence misreads
+  must hardly be felt, and with the legs of a ride with a Garmin Edge and real cogs
+  (`garmin-edge-real-gears-2026-12-22.csv`) the virtual gears have to take the same power.
+- In Unity, `"gearCheck": true` in `RenderShots/request.json` rides the app itself on a simulated Neo (see
+  [UI_LAYOUT.md](UI_LAYOUT.md)).
+
+**None of this replaces a ride.** After one, look for the lines `Chain gear …` and `Gear check …` at the top of the shared
+Bluetooth log: `Gear check ok: 2.49→2.49 (30 s), …` means that the trainer did the gears listed; `✗` marks the ones that it
+did not do. A gear is listed once it was on for about 10 seconds with at least 50 rpm and 30 W, so the light ones need a
+climb. To check all of them: some ERG first (half a minute shows the gear of the bike), then the light gears on the
+Stelvio and the hard ones on the flat, 15 seconds each.
+
+### Bluetooth while the radio is busy
+
+`LinkCheckTest` covers the decisions: which connections count as useless and how long to wait before the next one. What the
+radio of a phone does with headphones only shows on the phone (built with a plugin from after 24 December 2026):
+
+1. Connect the headphones to the FreeVelo phone and to a second phone; in FreeVelo the trainer, the heart rate strap and
+   the Click.
+2. Start a ride and play a video on the second phone for about five minutes.
+3. Values may stop for a while. Heart rate and shifting have to come back without a restart, at the latest about a
+   minute after the video was stopped.
+4. In the shared Bluetooth log, `No services found, reconnecting` or `Connected, but no heart rate, reconnecting` show that
+   the app had to help.
+
+Whether FreeVelo still sends sound: phone on USB, `adb shell dumpsys media.audio_flinger` while the app is open.
+
 ## Getting the test app (APK) on your phone
 
 Every push builds the Android test app in GitHub Actions and publishes it as the pre-release

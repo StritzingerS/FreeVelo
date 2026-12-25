@@ -9,7 +9,8 @@ namespace FreeVelo.Devices.Zwift
     /// it). Trainers with current firmware (Zwift Hub, newer Wahoo KICKR, Elite, Tacx Neo 2/2T/3M, JetBlack, Van
     /// Rysel …) offer the Zwift service (<see cref="ZwiftController.RideService"/> FC82, or the older
     /// <see cref="ZwiftController.ClickService"/>) next to their trainer service. FreeVelo then sends the road and
-    /// the virtual gear ratio; the trainer works out the resistance itself.
+    /// the virtual gear ratio; the trainer works out the resistance itself. The ratio is an absolute one, chainring ÷ cog
+    /// (Zwift sends 0.75–5.49), whatever gear the chain is in.
     /// <code>
     /// handshake  "RideOn" 02 01                        → SyncRx (00000003)
     /// command    04 + HubCommand (protobuf)           → SyncRx
@@ -22,8 +23,11 @@ namespace FreeVelo.Devices.Zwift
     /// </summary>
     public static class ZwiftTrainer
     {
-        /// <summary>The trainer's own gear ratio when the bike is in <see cref="ReferenceRatio"/>: 42×14 (as Zwift assumes).</summary>
-        public const double ReferenceRatio = 42.0 / 14.0;
+        /// <summary>
+        /// The gear to leave behind when virtual shifting ends and the chain gear is not known: 42×14, the one that Zwift
+        /// tells riders to put the chain in.
+        /// </summary>
+        public const double NeutralRatio = 42.0 / 14.0;
 
         public static readonly byte[] Handshake = ZwiftController.RideOn.Concat(new byte[] { 0x02, 0x01 }).ToArray();
 
@@ -46,17 +50,14 @@ namespace FreeVelo.Devices.Zwift
             return Command(4, sim);
         }
 
-        /// <summary>
-        /// The virtual gear: <paramref name="gearFactor"/> = virtual ratio / ratio of the gear the bike is in (1 = no
-        /// change), sent as a ratio relative to <see cref="ReferenceRatio"/>.
-        /// </summary>
-        public static byte[] Gear(double gearFactor) => Physical((uint)Math.Round(10000 * ReferenceRatio * Math.Max(0.1, gearFactor)), null, null);
+        /// <summary>The virtual gear, chainring ÷ cog.</summary>
+        public static byte[] Gear(double ratio) => Physical(ratio, null, null);
 
-        /// <summary>Gear ratio (×10000) and, once after connecting, bike and rider weight.</summary>
-        public static byte[] Physical(uint gearRatioX10000, double? bikeKg, double? riderKg)
+        /// <summary>The virtual gear (chainring ÷ cog) and, once after connecting, bike and rider weight.</summary>
+        public static byte[] Physical(double ratio, double? bikeKg, double? riderKg)
         {
             var physical = new List<byte>();
-            Field(physical, 2, gearRatioX10000);
+            Field(physical, 2, (ulong)Math.Round(10000 * Math.Max(0.1, ratio)));
             if (bikeKg.HasValue) Field(physical, 4, (ulong)Math.Round(bikeKg.Value * 100));
             if (riderKg.HasValue) Field(physical, 5, (ulong)Math.Round(riderKg.Value * 100));
             return Command(5, physical);

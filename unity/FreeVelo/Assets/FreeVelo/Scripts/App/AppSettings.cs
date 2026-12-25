@@ -31,6 +31,8 @@ namespace FreeVelo.App
         // (loaded by Preload on the main thread at start and after a restore).
         private static int _gearMode = -1, _gearCount = -1, _ergStep = -1;
         private static Dictionary<FreeVelo.Devices.Zwift.ZwiftButton, int> _buttonMap;
+        private static Dictionary<string, double> _chainGears = new Dictionary<string, double>();
+        private static volatile bool _chainGearsChanged;
 
         /// <summary>Loads the cached settings (main thread).</summary>
         public static void Preload()
@@ -39,6 +41,7 @@ namespace FreeVelo.App
             _gearCount = PlayerPrefs.GetInt("gearCount", FreeVelo.Core.Physics.VirtualGears.DefaultCount);
             _ergStep = PlayerPrefs.GetInt("ergStep", 1);
             _buttonMap = ParseButtonMap(PlayerPrefs.GetString("zwiftMap", string.Empty));
+            _chainGears = ParseChainGears(PlayerPrefs.GetString("chainGears", string.Empty));
         }
 
         /// <summary>
@@ -67,6 +70,40 @@ namespace FreeVelo.App
                 _gearCount = Mathf.Clamp(value, MinGears, MaxGears);
                 SetInt("gearCount", _gearCount);
             }
+        }
+
+        /// <summary>The gear (chainring ÷ cog) the bike was in when last ridden on this trainer, null if never read. Thread-safe.</summary>
+        public static double? ChainGear(string trainerAddress) =>
+            trainerAddress != null && _chainGears.TryGetValue(trainerAddress, out double gear) ? gear : (double?)null;
+
+        /// <summary>
+        /// Remembers the gear the trainer showed (any thread, also in the background; stored by <see cref="SaveChainGears"/>).
+        /// </summary>
+        public static void SetChainGear(string trainerAddress, double gear)
+        {
+            _chainGears = new Dictionary<string, double>(_chainGears) { [trainerAddress] = gear };
+            _chainGearsChanged = true;
+        }
+
+        /// <summary>Writes newly read gears to the PlayerPrefs (main thread; does nothing if there are none).</summary>
+        public static void SaveChainGears()
+        {
+            if (!_chainGearsChanged) return;
+            _chainGearsChanged = false;
+            PlayerPrefs.SetString("chainGears", string.Join(";", _chainGears.Select(g => System.FormattableString.Invariant($"{g.Key}={g.Value:0.000}"))));
+            PlayerPrefs.Save();
+        }
+
+        private static Dictionary<string, double> ParseChainGears(string text)
+        {
+            var gears = new Dictionary<string, double>();
+            foreach (var part in text.Split(';'))
+            {
+                var kv = part.Split('=');
+                if (kv.Length == 2 && double.TryParse(kv[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double gear)) gears[kv[0]] = gear;
+            }
+
+            return gears;
         }
 
         /// <summary>ERG blocks: intensity change per press of + / − (1–5 %).</summary>

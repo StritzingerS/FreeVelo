@@ -100,7 +100,8 @@ namespace FreeVelo.App
             _updatedFor = today;
             double form = TrainingLoad.FormOn(HistoryStore.Rides, today);
             var ramps = TrainingLoad.WeeklyRamps(HistoryStore.Rides, today);
-            if (PlanAdapter.Update(Plan, today, form, ramps)) Save();
+            bool formReliable = TrainingLoad.IsFormReliable(HistoryStore.Rides, today);
+            if (PlanAdapter.Update(Plan, today, form, ramps, formReliable)) Save();
         }
 
         /// <summary>A ride ended: completes the planned session if it was that workout. Returns the session.</summary>

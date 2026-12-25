@@ -108,7 +108,7 @@ namespace FreeVelo.Core.History
             };
             if (samples.Count == 0) return record;
 
-            // One value per second (gaps filled with 0 W, e.g. pauses are not recorded at all)
+            // Power curve: one value per second, pauses (not recorded at all) as 0 W, so no best effort spans a pause.
             var power = new List<double>();
             DateTime t0 = samples[0].TimeUtc;
             foreach (var s in samples)
@@ -135,7 +135,8 @@ namespace FreeVelo.Core.History
             record.avgPowerW = withPower.Count > 0 ? (int)Math.Round(withPower.Average()) : 0;
             record.maxPowerW = withPower.Count > 0 ? withPower.Max() : 0;
             record.kj = Math.Round(withPower.Sum() / 1000.0, 1);
-            double np = PowerMetrics.NormalizedPower(power);
+            // NP / IF / TSS over the seconds ridden, without pauses: the same as in the ride summary and the FIT file.
+            double np = PowerMetrics.NormalizedPower(samples.Select(s => (double)(s.PowerW ?? 0)).ToList());
             record.normalizedPowerW = (int)Math.Round(np);
             record.intensityFactor = Math.Round(PowerMetrics.IntensityFactor(np, ftpW), 3);
             record.tss = Math.Round(PowerMetrics.TrainingStressScore(record.durationS, np, ftpW), 1);
@@ -296,6 +297,17 @@ namespace FreeVelo.Core.History
         {
             var days = Fitness(rides, day, toLocal);
             return days.Count == 0 ? 0 : days[days.Count - 1].Tsb;
+        }
+
+        /// <summary>
+        /// True once the history goes back <see cref="CtlDays"/> days. Fitness starts at 0 with the first ride, so before
+        /// that the form is far too low (at a steady 350 TSS a week below −30 after 11 days) and says nothing about fatigue.
+        /// </summary>
+        public static bool IsFormReliable(IEnumerable<RideRecord> rides, DateTime day, Func<DateTime, DateTime>? toLocal = null)
+        {
+            toLocal ??= t => t.ToLocalTime();
+            var starts = rides.Select(r => toLocal(r.StartUtc).Date).ToList();
+            return starts.Count > 0 && (day.Date - starts.Min()).TotalDays >= CtlDays;
         }
 
         /// <summary>

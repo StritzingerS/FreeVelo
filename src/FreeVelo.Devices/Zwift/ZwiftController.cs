@@ -39,12 +39,12 @@ namespace FreeVelo.Devices.Zwift
     {
         Connecting,
 
-        /// <summary>Handshake answered: buttons arrive.</summary>
+        /// <summary>Handshake answered: buttons arrive (from a locked unit only for the first minute).</summary>
         Ready,
 
         /// <summary>
-        /// The unit answered with a challenge: it is locked to Zwift (the Click V2 left unit, until it has been unlocked
-        /// in the Zwift app within about the last 24 hours). Its buttons stay silent.
+        /// The unit reports that it is locked to Zwift (the Click V2 left unit, until it has been unlocked in the Zwift
+        /// app within about the last 24 hours), see <see cref="ClickLockStatus"/>. Its buttons stay silent.
         /// </summary>
         Locked,
     }
@@ -195,7 +195,9 @@ namespace FreeVelo.Devices.Zwift
                         i += 8;
                         break;
                     case 2:
-                        i += (int)ReadVarint(data, ref i);
+                        ulong length = ReadVarint(data, ref i); // moves i, so not in one statement with i +=
+                        if (length > (ulong)(data.Length - i)) return result; // malformed or cut off
+                        i += (int)length;
                         break;
                     case 5:
                         i += 4;

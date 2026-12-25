@@ -1,8 +1,11 @@
 package io.github.stritzingers.freevelo.ble
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
@@ -41,18 +44,99 @@ class BleManager(
      */
     private val adapterState = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
-                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
-                    scanning = false
-                    connections.values.forEach { it.onBluetoothOff() }
+            when (intent.action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> onAdapterState(intent)
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED, ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED -> {
+                    val device = intent.device() ?: return
+                    when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)) {
+                        BluetoothProfile.STATE_CONNECTED -> onAudioConnected(device)
+                        BluetoothProfile.STATE_DISCONNECTED -> onAudioDisconnected(device)
+                    }
                 }
-                BluetoothAdapter.STATE_ON -> connections.values.forEach { it.onBluetoothOn() }
             }
         }
     }
 
+    private fun onAdapterState(intent: Intent) {
+        when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+            BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                scanning = false
+                audioDevices.clear()
+                connections.values.forEach { it.onBluetoothOff() }
+            }
+            BluetoothAdapter.STATE_ON -> connections.values.forEach { it.onBluetoothOn() }
+        }
+    }
+
+    // ------------------------------------------------------------------ Bluetooth headphones
+
+    /**
+     * Bluetooth headphones share the phone's one radio with the sensors: audio takes radio time at fixed slots and
+     * the sensors' links get what is left. With a Tacx Neo on the short connection interval and Shokz OpenRun Pro 2
+     * headphones connected, the heart rate strap lost its connection and did not come back for over a minute; with
+     * the headphones off the connections were fine. While headphones are connected the trainer leaves that radio
+     * time free (see [GattConnection.onHeadphonesChanged]). Nothing is shown to the rider; the byte log notes it.
+     */
+    private val audioDevices = mutableSetOf<String>()
+
+    private var audioChecked = false
+
+    /** Bluetooth headphones (A2DP or LE Audio) are connected. */
+    private val headphonesConnected: Boolean get() = audioDevices.isNotEmpty()
+
+    private fun Intent.device(): BluetoothDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+
+    private fun onAudioConnected(device: BluetoothDevice) {
+        val before = headphonesConnected
+        audioDevices.add(device.address)
+        if (!before) onHeadphonesChanged()
+    }
+
+    private fun onAudioDisconnected(device: BluetoothDevice) {
+        if (audioDevices.remove(device.address) && !headphonesConnected) onHeadphonesChanged()
+    }
+
+    private fun onHeadphonesChanged() {
+        byteLog?.comment("headphones ${if (headphonesConnected) "connected" else "disconnected"}")
+        connections.values.forEach { it.onHeadphonesChanged() }
+    }
+
+    /** Headphones already connected when the first sensor connects (the broadcasts only report changes). */
+    private fun checkAudioOnce() {
+        if (audioChecked) return
+        audioChecked = true
+        val a = adapter ?: return
+        try {
+            a.getProfileProxy(appContext, object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                    handler.post {
+                        try {
+                            proxy.connectedDevices.forEach { onAudioConnected(it) }
+                        } catch (e: SecurityException) {
+                            // no BLUETOOTH_CONNECT: treated as no headphones
+                        }
+                        a.closeProfileProxy(profile, proxy)
+                    }
+                }
+
+                override fun onServiceDisconnected(profile: Int) {}
+            }, BluetoothProfile.A2DP)
+        } catch (e: SecurityException) {
+            // no BLUETOOTH_CONNECT
+        }
+    }
+
     init {
-        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             appContext.registerReceiver(adapterState, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -119,7 +203,8 @@ class BleManager(
             listener.onError(address, "Bluetooth not available")
             return
         }
-        val connection = GattConnection(appContext, device, listener, byteLog, handler)
+        checkAudioOnce()
+        val connection = GattConnection(appContext, device, listener, byteLog, handler) { headphonesConnected }
         connections[address] = connection
         connection.connect()
     }
@@ -153,4 +238,9 @@ class BleManager(
     /** Queues a read; the value arrives via [BleListener.onCharacteristicData]. */
     fun read(address: String, characteristic: UUID): Boolean =
         connections[address]?.read(characteristic) ?: false
+
+    private companion object {
+        /** BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED (API 33; headphones with LE Audio). */
+        const val ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED = "android.bluetooth.action.LE_AUDIO_CONNECTION_STATE_CHANGED"
+    }
 }

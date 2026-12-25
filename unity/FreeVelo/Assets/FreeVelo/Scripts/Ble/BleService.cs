@@ -45,6 +45,10 @@ namespace FreeVelo.Ble
     public sealed class BleService : MonoBehaviour, IBleCallbacks, IBleWriter
     {
         private const float TickInterval = 0.25f;
+
+        /// <summary>Enough for a long ride with a message a minute, reconnects and the gear checks of every free ride.</summary>
+        private const int MaxLogMessages = 600;
+
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         private readonly ConcurrentQueue<Action> _queue = new ConcurrentQueue<Action>();
@@ -130,6 +134,7 @@ namespace FreeVelo.Ble
         {
             Hub = new DeviceHub(this, () => 1000 + Clock.ElapsedMilliseconds);
             Hub.Log += AddLog;
+            Hub.ChainGearChanged += AppSettings.SetChainGear;
             ApplySettings();
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -230,6 +235,8 @@ namespace FreeVelo.Ble
                 }
             }
 
+            AppSettings.SaveChainGears(); // read in the background or just now
+
             _tickTimer += Time.unscaledDeltaTime;
             if (_tickTimer >= TickInterval)
             {
@@ -310,7 +317,7 @@ namespace FreeVelo.Ble
             _lastLogMessage = message;
             _lastLogTime = DateTime.Now;
             _log.Insert(0, DateTime.Now.ToString("HH:mm:ss ") + message);
-            if (_log.Count > 200) _log.RemoveAt(_log.Count - 1);
+            if (_log.Count > MaxLogMessages) _log.RemoveAt(_log.Count - 1);
         }
 
         // ------------------------------------------------------------------ IBleWriter (DeviceHub → backend)
@@ -351,6 +358,8 @@ namespace FreeVelo.Ble
             var services = ParseGuids(servicesCsv).ToList();
             foreach (var s in services) d.Services.Add(s);
             Hub.OnReady(address, services);
+            // The gear the bike was in last time, until the trainer shows the present one.
+            if (address == Hub.TrainerAddress && AppSettings.ChainGear(address) is double gear) Hub.RememberChainGear(gear);
         });
 
         void IBleCallbacks.OnData(string address, string characteristic, string hex) => _queue.Enqueue(() =>
@@ -366,6 +375,9 @@ namespace FreeVelo.Ble
 
         void IBleCallbacks.OnError(string address, string message) => _queue.Enqueue(() =>
             AddLog($"⚠ {(string.IsNullOrEmpty(address) ? string.Empty : NameOf(address) + ": ")}{message}"));
+
+        void IBleCallbacks.OnLog(string address, string message) => _queue.Enqueue(() =>
+            AddLog($"{(string.IsNullOrEmpty(address) ? string.Empty : NameOf(address) + ": ")}{message}"));
 
         private DeviceInfo GetOrAdd(string address)
         {

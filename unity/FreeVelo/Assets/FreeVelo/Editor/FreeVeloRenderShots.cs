@@ -12,9 +12,11 @@ namespace FreeVelo.EditorTools
     /// Before rendering it refreshes the assets and waits for the scripts to compile, so changed files are picked up
     /// without anyone clicking into the editor (Unity refreshes only on focus otherwise); an empty RenderShots/refresh
     /// file does just the refresh. Neither happens in play mode.
-    /// Works in the open editor (it polls once a second) and from the command line with the editor closed:
-    ///   Unity -batchmode -projectPath unity/FreeVelo -executeMethod FreeVelo.EditorTools.FreeVeloRenderShots.RenderBatch
-    /// (no -quit and no -nographics; the editor exits by itself when the shots are done).
+    /// Works in the open editor (it polls once a second) and from the command line with the editor closed and Unity Hub
+    /// running (it provides the licence):
+    ///   Unity -projectPath unity/FreeVelo -executeMethod FreeVelo.EditorTools.FreeVeloRenderShots.RenderBatch
+    /// (no -quit, no -nographics and no -batchmode, in which WaitForEndOfFrame never continues; the editor opens and exits
+    /// by itself when the shots are done).
     /// </summary>
     [InitializeOnLoad]
     public static class FreeVeloRenderShots

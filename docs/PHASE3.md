@@ -39,18 +39,32 @@ to wake up.
 - [ ] Test on the phone: plan for a few weeks, history after importing the existing rides, backup to another phone
 
 ### D. Controls
-- [x] Virtual gears, 24 gears (0.75–5.5), one switch in Settings → Controls (on / off). How they reach the trainer
-      is automatic: trainers with built-in virtual shifting (the Zwift protocol on the Zwift service FC82 /
+- [x] Virtual gears, 24 gears (0.75–5.5), one switch in Settings → Trainer & shifting (on / off). How they reach the
+      trainer is automatic: trainers with built-in virtual shifting (the Zwift protocol on the Zwift service FC82 /
       00000001-19ca…: Zwift Hub, newer Wahoo KICKR, Elite, Tacx Neo 2/2T/3M with current firmware, JetBlack, Van
-      Rysel …) get the plain road and the gear ratio and shift themselves (`ZwiftTrainer`, community-documented
-      protocol, byte patterns checked against captures from Zwift); all other trainers get a grade that brakes like
-      the road in the virtual gear. On-screen + / − while riding; in ERG workout blocks + / − change the block
-      intensity. (The earlier "SIM via ERG" variant is gone.)
+      Rysel …) get the plain road and the gear ratio (chainring ÷ cog, an absolute number as Zwift sends it) and shift
+      themselves (`ZwiftTrainer`, community-documented protocol, byte patterns checked against captures from Zwift);
+      all other trainers get a grade that brakes like the road in the virtual gear. On-screen + / − while riding; in
+      ERG workout blocks + / − change the block intensity. (The earlier "SIM via ERG" variant is gone.)
+- [x] Tacx Neo (`NeoShifting`), after the recorded rides of November and December 2026. It answers every gear with "ok",
+      so what it really does is read from its wheel and crank counters:
+      - It rides the ratio it is sent, but no further than 2.25 × the gear the chain is in (28×15: 4.20, 28×21: 3.00).
+        The 24 gears are therefore spread from 0.75 to that limit (`VirtualGears.Fit`), so none of them is dead.
+      - The gear of the bike comes from the same counters outside virtual shifting (`ChainGearReader`, about half a
+        minute of pedalling, remembered per trainer). If the virtual gears end below 4.0, the app says in the hardest gear,
+        and before an all-out effort, that the bike should be shifted up.
+      - When it misreads the cadence (half or a third) for more than about 2.5 s, it takes the resistance away, but only
+        4.5 s after the misread began; the gear makes up for that at the same moment (`MisreadCorrection`).
+      - After every free part the log says what arrived: `Gear check ok: 2.49→2.49 (30 s), …` (`GearCheck`).
+- [ ] Ride through all 24 gears on the Neo (how: `TESTING.md`): gears lighter than the one the chain is in have never
+      been recorded
 - [x] Zwift Click V2 (and Click / Play / Ride): own module `FreeVelo.Devices.Zwift` after the community-documented
       protocol (RideOn handshake retried until answered, then FF 04 00 once as BikeControl does; 0x23 button
       bitmap with BikeControl's masks). + / A harder, − / B easier.
       The Click V2 **left** unit is locked by Zwift (unlock by connecting it to Zwift, lasts about 24 h);
       the right unit works on its own (+ harder, B easier). The devices page shows the controller next to trainer, power meter and heart rate, with "locked" for a locked unit.
+      A locked unit answers the handshake like any other and reports the lock only about 50 s later
+      (`ClickLockStatus`); until 24 December the app missed that and kept saying "ready".
 - [x] Controller settings (Settings → Trainer & shifting): what each Click V2 button does (harder / easier / nothing),
       number of virtual gears (12–30), ERG step per press (1–5 %)
 - [x] Trainers with the Zwift service (KICKR CORE, Neo 2 …) stay trainers; trainers / power meters with a heart rate
@@ -65,7 +79,17 @@ to wake up.
 - [x] Tested with the real Click V2 (2026-11-24): both units, all buttons incl. Z, + and −. Earlier logs had the
       handshake but no buttons (unit not unlocked by Zwift) and wrong masks for Z / + / −; now FF 04 00 after the
       handshake, no RideOn re-sends, BikeControl's button masks
-- [x] Built-in virtual shifting tested on the Neo 2: works (2026-11-10)
+- [x] Bluetooth with headphones that are connected to two phones. In the ride of 24 December a video on the second phone
+      kept the radio busy for three minutes; trainer and Click recovered, the heart rate only after a restart of the app:
+      - The strap was connected again, but Android found no services on it and called that a success, so the app waited
+        for a heart rate that nobody had asked for. Now a device is connected again until its services are there, and
+        so is a strap that sends nothing for 30 s (`LinkCheck` in the Android plugin).
+      - Unity's audio is off (checked before every Android build). FreeVelo has no sound, but with the audio on it most
+        likely streamed silence to the headphones during every ride (from Unity's documentation, not measured).
+- [ ] Try that on the phone with the headphones on both phones (how: `TESTING.md`)
+- [x] Built-in virtual shifting on the Neo 2: every command is answered (2026-11-10). That was no proof: until
+      22 December every gear was 1.36 × too heavy (sent relative to 42×14 instead of absolute) and the ones above the limit
+      did nothing
 
 ### E. The mountain – two legendary climbs
 - [x] Climb data from GPX (`tools/climbs/process_gpx.py`): Passo dello Stelvio (24.3 km, +1842 m, Ø 7.6 %) and

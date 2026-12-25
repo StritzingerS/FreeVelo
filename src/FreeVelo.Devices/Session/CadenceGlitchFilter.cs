@@ -10,9 +10,8 @@ namespace FreeVelo.Devices.Session
     /// - the value comes back near the last good cadence → it was a glitch (never shown),
     /// - the power drops as well, the cadence goes to 0, or it lasts longer than <see cref="MaxHoldMs"/> → it is
     ///   real and accepted.
-    /// A trainer that does virtual shifting itself works out the speed from this same faulty cadence (cadence ×
-    /// gear): it then thinks the rider is freewheeling and drops the resistance. <see cref="Correction"/> says by how
-    /// much the reported cadence is too low, so the gear sent to the trainer can make up for it.
+    /// This is for what the rider sees. A Neo that does virtual shifting itself is misled by the same faulty cadence:
+    /// <see cref="Tacx.MisreadCorrection"/>.
     /// </summary>
     public sealed class CadenceGlitchFilter
     {
@@ -25,24 +24,13 @@ namespace FreeVelo.Devices.Session
         private const double MinCadenceForCheck = 60;
         private const double PowerKeptFactor = 0.6;
 
-        /// <summary>The largest <see cref="Correction"/> (a third of the real cadence, as seen on the Neo, is 3).</summary>
-        private const double MaxCorrection = 3.5;
-
         private double? _good;
-        private double? _lastReported;
-        private bool _suspectSudden;
         private int? _goodPower;
         private long _suspectSinceMs = -1;
         private double _suspectReference;
 
         /// <summary>True while a suspicious drop is being held back.</summary>
         public bool Holding => _suspectSinceMs >= 0;
-
-        /// <summary>
-        /// Held cadence / reported cadence while a drop is held back that came within one update (only a sensor does
-        /// that: a rider slowing down takes several), in steps of 0.05; 1 otherwise.
-        /// </summary>
-        public double Correction { get; private set; } = 1;
 
         /// <summary>Feeds a reported cadence (and the power at that moment); returns the cadence to use.</summary>
         public double Next(long nowMs, double cadence, int? powerW)
@@ -60,22 +48,14 @@ namespace FreeVelo.Devices.Session
                     {
                         _suspectSinceMs = nowMs;
                         _suspectReference = reference;
-                        _suspectSudden = _lastReported.HasValue && cadence < _lastReported.Value * DropFactor;
                     }
 
-                    if (nowMs - _suspectSinceMs < MaxHoldMs)
-                    {
-                        _lastReported = cadence;
-                        Correction = _suspectSudden ? Math.Min(MaxCorrection, Math.Round(reference / cadence * 20) / 20) : 1;
-                        return reference;
-                    }
+                    if (nowMs - _suspectSinceMs < MaxHoldMs) return reference;
                 }
             }
 
             // Accepted: normal value, back from a glitch, or a confirmed real change.
             _suspectSinceMs = -1;
-            _lastReported = cadence;
-            Correction = 1;
             _good = cadence;
             _goodPower = powerW;
             _recent.Enqueue((nowMs, cadence));
@@ -87,8 +67,6 @@ namespace FreeVelo.Devices.Session
             _good = null;
             _goodPower = null;
             _suspectSinceMs = -1;
-            _lastReported = null;
-            Correction = 1;
             _recent.Clear();
         }
     }

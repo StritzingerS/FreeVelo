@@ -126,6 +126,29 @@ public class PlanTests
     }
 
     [Fact]
+    public void LowFormInTheFirstSixWeeksOfTheHistoryIsIgnored()
+    {
+        // A steady 400 TSS a week from an empty history: the form falls below -30 only because fitness starts at 0.
+        var first = Today.AddDays(-20);
+        var rides = Enumerable.Range(0, 21).Where(d => d % 7 is 0 or 2 or 4 or 5).Select(d => Ride(first.AddDays(d), "")).ToList();
+        foreach (var r in rides) r.tss = 100;
+        double form = TrainingLoad.FormOn(rides, Today, Local);
+        Assert.True(form < PlanAdapter.FormLimit, $"form {form:0}");
+        Assert.False(TrainingLoad.IsFormReliable(rides, Today, Local));
+
+        var plan = Build();
+        var next = plan.Next(Today)!;
+        Assert.False(PlanAdapter.Update(plan, next.Date, form, null, formReliable: false));
+        Assert.NotEqual(SessionKind.Recovery, next.Kind);
+        Assert.True(PlanAdapter.Update(plan, next.Date, form, null, formReliable: true)); // later the rule works as before
+        Assert.Equal(SessionKind.Recovery, next.Kind);
+
+        Assert.False(TrainingLoad.IsFormReliable(rides, first.AddDays(41), Local));
+        Assert.True(TrainingLoad.IsFormReliable(rides, first.AddDays(42), Local));
+        Assert.False(TrainingLoad.IsFormReliable(Array.Empty<RideRecord>(), Today, Local));
+    }
+
+    [Fact]
     public void OtherTrainingDaysRegenerateFromToday()
     {
         var plan = Build();
