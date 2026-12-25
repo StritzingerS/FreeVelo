@@ -54,6 +54,18 @@ jobs:
           [FvBle]::fvble_connect("not an address")
           $sb = New-Object System.Text.StringBuilder 1024
           while ([FvBle]::fvble_poll($sb, $sb.Capacity) -gt 0) { "event: $($sb.ToString())" }
+          # A device that cannot be reached: tried again after 2 s and 4 s, whatever error Windows reports.
+          [FvBle]::fvble_connect("AA:BB:CC:DD:EE:FF")
+          $attempts = 0
+          for ($i = 0; $i -lt 300 -and $attempts -lt 3; $i++) {
+            while ([FvBle]::fvble_poll($sb, $sb.Capacity) -gt 0) {
+              "event: $($sb.ToString())"
+              if ($sb.ToString().StartsWith("E`t")) { $attempts++ }
+            }
+            Start-Sleep -Milliseconds 100
+          }
+          "failed attempts seen: $attempts"
+          if ($attempts -lt 3) { throw "No further connection attempts after a failure" }
           [FvBle]::fvble_shutdown()
           "shutdown ok"
 

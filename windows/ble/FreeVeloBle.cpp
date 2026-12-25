@@ -301,6 +301,7 @@ namespace
         event_token _statusToken{};
         std::atomic<bool> _ready{false};
         std::atomic<bool> _setUpPending{false};
+        std::atomic<bool> _dropped{false}; // the link went down since the current set-up began
         int _reconnectAttempts = 0;
         std::chrono::steady_clock::time_point _reconnectAt{};
         bool _reconnectScheduled = false;
@@ -369,18 +370,41 @@ namespace
         /// Opens the device and sets it up; on failure tries again later (2 s, 4 s … 30 s).
         void Connect()
         {
+            if (!Guarded([this] { return Open() && SetUp(); })) ScheduleReconnect();
+        }
+
+        /// A WinRT exception counts as a failure, so that it leads to another attempt too.
+        template <typename TAction> bool Guarded(TAction action)
+        {
+            try
+            {
+                return action();
+            }
+            catch (const hresult_error& e)
+            {
+                EmitError(_text, L"Connecting: " + ErrorText(e));
+                return false;
+            }
+            catch (...)
+            {
+                EmitError(_text, L"Connecting: unexpected error");
+                return false;
+            }
+        }
+
+        bool Open()
+        {
             Emit({L"C", _text, _reconnectAttempts == 0 ? L"CONNECTING" : L"RECONNECTING"});
             Release();
 
             auto open = BluetoothLEDevice::FromBluetoothAddressAsync(_address);
-            if (!Wait(open, ConnectTimeout) || !open.GetResults())
+            if (Wait(open, ConnectTimeout)) _device = open.GetResults(); // once: a second call may return nothing
+            if (!_device)
             {
                 EmitError(_text, L"Device not found, trying again");
-                ScheduleReconnect();
-                return;
+                return false;
             }
 
-            _device = open.GetResults();
             std::weak_ptr<Device> weak = weak_from_this();
             _statusToken = _device.ConnectionStatusChanged([weak](const BluetoothLEDevice& sender, const IInspectable&) {
                 if (auto self = weak.lock()) self->OnStatusChanged(sender.ConnectionStatus());
@@ -401,13 +425,7 @@ namespace
                 EmitLog(_text, L"No GATT session: " + ErrorText(e));
             }
 
-            if (!SetUp())
-            {
-                ScheduleReconnect();
-                return;
-            }
-
-            _reconnectAttempts = 0;
+            return true;
         }
 
         /// Discovers services, subscribes and reads like the Android library, then reports READY.
@@ -415,6 +433,7 @@ namespace
         {
             _setUpPending = false;
             _ready = false;
+            _dropped = false;
             DropSubscriptions();
             _characteristics.clear();
             for (auto& s : _services)
@@ -471,6 +490,15 @@ namespace
             }
 
             EmitLog(_text, layout);
+
+            // "Success" with an empty list happens on a disturbed link (seen on Android, see LinkCheck.kt): the device
+            // would look ready and stay silent, so it counts as a failed set-up.
+            if (_characteristics.empty())
+            {
+                EmitError(_text, L"No services found, reconnecting");
+                return false;
+            }
+
             if (trainer) RequestFastLink();
 
             for (const wchar_t* text : SubscribeOrder)
@@ -491,7 +519,22 @@ namespace
                 Read(it->second);
             }
 
+            // Lost during the set-up, maybe already back: the subscriptions are gone, so it would stay silent.
             _ready = true;
+            if (_dropped || _device.ConnectionStatus() != BluetoothConnectionStatus::Connected)
+            {
+                _ready = false;
+                EmitError(_text, L"Connection lost during the set-up");
+                return false;
+            }
+
+            // Windows may have reconnected before our own next attempt was due: that would drop the working link.
+            {
+                std::lock_guard<std::mutex> lock(_lock);
+                _reconnectScheduled = false;
+            }
+
+            _reconnectAttempts = 0;
             Emit({L"C", _text, L"READY"});
             Emit({L"R", _text, servicesCsv});
             return true;
@@ -592,6 +635,7 @@ namespace
         {
             if (status == BluetoothConnectionStatus::Disconnected)
             {
+                _dropped = true;
                 if (_ready.exchange(false)) Emit({L"C", _text, L"RECONNECTING"});
                 return;
             }
@@ -601,7 +645,7 @@ namespace
             {
                 Post([this] {
                     _setUpPending = false;
-                    if (!_ready && _device && _device.ConnectionStatus() == BluetoothConnectionStatus::Connected && !SetUp())
+                    if (!_ready && _device && _device.ConnectionStatus() == BluetoothConnectionStatus::Connected && !Guarded([this] { return SetUp(); }))
                     {
                         ScheduleReconnect();
                     }
@@ -762,13 +806,14 @@ FVBLE_API int fvble_init()
         {
             result = 0;
             auto adapterOp = BluetoothAdapter::GetDefaultAsync();
-            if (!Wait(adapterOp, std::chrono::seconds(5)) || !adapterOp.GetResults())
+            BluetoothAdapter adapter{nullptr};
+            if (Wait(adapterOp, std::chrono::seconds(5))) adapter = adapterOp.GetResults();
+            if (!adapter)
             {
                 result = 1;
                 return;
             }
 
-            auto adapter = adapterOp.GetResults();
             if (!adapter.IsLowEnergySupported())
             {
                 result = 2;
@@ -776,7 +821,9 @@ FVBLE_API int fvble_init()
             }
 
             auto radioOp = adapter.GetRadioAsync();
-            if (Wait(radioOp, std::chrono::seconds(5)) && radioOp.GetResults() && radioOp.GetResults().State() != RadioState::On) result = 3;
+            Radio radio{nullptr};
+            if (Wait(radioOp, std::chrono::seconds(5))) radio = radioOp.GetResults();
+            if (radio && radio.State() != RadioState::On) result = 3;
 
             std::lock_guard<std::mutex> lock(g_lock);
             if (g_initialized) return;
