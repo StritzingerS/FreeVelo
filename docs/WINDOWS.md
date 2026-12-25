@@ -48,9 +48,13 @@ Unity Personal is free, but a CI build still has to activate it. Add three **rep
 | `UNITY_PASSWORD` | its password (if the activation fails: game-ci cannot answer a two-factor login prompt) |
 | `UNITY_LICENSE` | the whole content of your license file `Unity_lic.ulf` |
 
-The license file exists on your PC once Unity Hub has activated a Personal license:
+Older Unity Hubs write this file when they activate a Personal license:
 Windows `C:\ProgramData\Unity\Unity_lic.ulf`, macOS `/Library/Application Support/Unity/Unity_lic.ulf`.
 Open it in a text editor and paste everything into the secret. Then start *Actions → Windows → Run workflow*.
+
+**Newer Unity Hubs (Unity 6)** only keep `%LOCALAPPDATA%\Unity\licenses\UnityEntitlementLicense.xml`, a
+different format that game-ci does most likely not accept (not tried yet). Until that is sorted out, build the
+Windows app on your PC (next section): it needs no secrets.
 
 ### Building on your own PC
 
