@@ -46,6 +46,15 @@ radio of a phone does with headphones only shows on the phone (built with a plug
 
 Whether FreeVelo still sends sound: phone on USB, `adb shell dumpsys media.audio_flinger` while the app is open.
 
+### Radio dropouts of the trainer
+
+- `TrainerDropoutTests` ride the real dropout of 25 December 2026 again (`tacx-neo2-dropout-2026-12-25.csv`): the block has
+  to last its 60 seconds, and the recording has to show what the trainer counted. They also cut gaps into three other
+  recorded rides, wherever they fit, and compare the result with what was really ridden.
+- In Unity, `"dropoutCheck": true` in `RenderShots/request.json` rides the app through one (see
+  [UI_LAYOUT.md](UI_LAYOUT.md)).
+- On the bike: start a workout, switch Bluetooth off on the phone for half a minute and pedal on. The workout has to go on.
+
 ## Getting the test app (APK) on your phone
 
 Every push builds the Android test app in GitHub Actions and publishes it as the pre-release

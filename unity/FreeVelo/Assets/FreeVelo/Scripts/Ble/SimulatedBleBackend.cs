@@ -32,6 +32,9 @@ namespace FreeVelo.Ble
         /// <summary>What the simulated rider pedals in SIM mode (0 = stops pedaling).</summary>
         public static float RiderPowerW { get; set; } = 180f;
 
+        /// <summary>The radio link to the trainers is disturbed: nothing arrives in either direction, they count on.</summary>
+        public static bool IsSilent { get; set; }
+
         public string Name => "Simulator";
 
         public string LogFilePath => string.Empty;
@@ -65,6 +68,7 @@ namespace FreeVelo.Ble
 
         public void Write(string address, Guid characteristic, byte[] data)
         {
+            if (IsSilent) return;
             if (address == SimulatedNeo.Address) _neo.Write(characteristic, data);
             if (address != TrainerAddress || characteristic != ControlPoint || data.Length == 0) return;
 
@@ -112,7 +116,7 @@ namespace FreeVelo.Ble
             _power = Math.Max(0, _power);
             int cadence = pedaling ? 86 + _random.Next(-3, 4) : 0;
 
-            if (_connected.Contains(TrainerAddress))
+            if (_connected.Contains(TrainerAddress) && !IsSilent)
             {
                 int p = (int)Math.Round(_power);
                 int c = cadence * 2;
@@ -123,7 +127,10 @@ namespace FreeVelo.Ble
                 });
             }
 
-            if (_connected.Contains(SimulatedNeo.Address)) _neo.Update(0.25, cadence, RiderPowerW, (characteristic, data) => Notify(SimulatedNeo.Address, characteristic, data));
+            if (_connected.Contains(SimulatedNeo.Address)) _neo.Update(0.25, cadence, RiderPowerW, (characteristic, data) =>
+            {
+                if (!IsSilent) Notify(SimulatedNeo.Address, characteristic, data);
+            });
 
             if (_connected.Contains(HeartRateAddress))
             {

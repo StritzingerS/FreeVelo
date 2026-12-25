@@ -126,6 +126,8 @@ namespace FreeVelo.App
             ["skip"] = ("Skip", "Überspringen"),
             ["end_ride"] = ("End ride", "Fahrt beenden"),
             ["paused_pedal"] = ("Paused – start pedaling", "Pausiert – los treten"),
+            ["trainer_silent"] = ("Lost the trainer – just keep pedaling", "Verbindung zum Trainer gestört – einfach weitertreten"),
+            ["paused_silent"] = ("Paused – no connection to the trainer", "Pausiert – keine Verbindung zum Trainer"),
             ["summary"] = ("Summary", "Zusammenfassung"),
             ["avg_power"] = ("Avg power", "Ø Leistung"),
             ["np"] = ("Normalized power", "Normalized Power"),

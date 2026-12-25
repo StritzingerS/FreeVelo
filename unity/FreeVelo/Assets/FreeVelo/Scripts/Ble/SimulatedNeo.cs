@@ -22,6 +22,8 @@ namespace FreeVelo.Ble
         private double _wheelTurns, _crankTurns, _wheelAt, _crankAt;
         private bool _shifting;
         private int _ergW = -1;
+        private int _tick, _powerUpdates;
+        private long _powerSum;
 
         /// <summary>The gear the bike is in, chainring ÷ cog.</summary>
         public static double BikeGear { get; set; } = 28.0 / 15;
@@ -55,8 +57,17 @@ namespace FreeVelo.Ble
             Turn(ref _wheelTurns, ref _wheelAt, cadenceRpm / 60.0 * dt * Gear, dt);
 
             int power = (int)Math.Round(_power), speed = (int)Math.Round(cadenceRpm / 60.0 * Gear * 2128);
-            notify(TacxFec.RxCharacteristic, TacxFec.WrapPage(new byte[] { 0x19, 0, (byte)cadenceRpm, 0, 0, (byte)power, (byte)((power >> 8) & 0x0F), 0x30 }));
-            notify(TacxFec.RxCharacteristic, TacxFec.WrapPage(new byte[] { 0x10, 25, 0, 0, (byte)speed, (byte)(speed >> 8), 0xFF, 0x24 }));
+            if (_tick++ % 5 < 3)
+            {
+                // Two and a half times a second, with the count and the sum of all values so far.
+                _powerUpdates++;
+                _powerSum += power;
+                notify(TacxFec.RxCharacteristic, TacxFec.WrapPage(new byte[]
+                {
+                    0x19, (byte)_powerUpdates, (byte)cadenceRpm, (byte)_powerSum, (byte)(_powerSum >> 8), (byte)power, (byte)((power >> 8) & 0x0F), 0x30,
+                }));
+            }
+            else notify(TacxFec.RxCharacteristic, TacxFec.WrapPage(new byte[] { 0x10, 25, 0, 0, (byte)speed, (byte)(speed >> 8), 0xFF, 0x24 }));
 
             var message = new List<byte> { 0x30, 0 };
             message.AddRange(BitConverter.GetBytes((short)power));

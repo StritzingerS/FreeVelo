@@ -809,16 +809,17 @@ namespace FreeVelo.UI
                 _metrics[5].Value.text = WithUnit(hr >= 0 ? hr.ToString() : "–", "bpm");
             }
 
-            // Power, coloured by how well the target is held.
-            int power = (int)System.Math.Round(_ride.PowerShown);
+            // Power, coloured by how well the target is held. While the trainer is silent nobody knows it.
+            bool silent = _ride.IsTrainerSilent;
+            int power = silent ? -1 : (int)System.Math.Round(_ride.PowerShown);
             if (_powerKey != power)
             {
                 _powerKey = power;
-                _powerValue.text = $"{power}<size=40%><color=#B3BECA> W</color></size>";
+                _powerValue.text = $"{(silent ? "–" : power.ToString())}<size=40%><color=#B3BECA> W</color></size>";
             }
 
             int colorIndex = 0;
-            if (workout && state.TargetW.HasValue && state.TargetW.Value > 0)
+            if (workout && !silent && state.TargetW.HasValue && state.TargetW.Value > 0)
             {
                 double ratio = _ride.PowerShown / state.TargetW.Value;
                 colorIndex = ratio < 0.94 ? 1 : ratio > 1.06 ? 2 : 3;
@@ -830,11 +831,11 @@ namespace FreeVelo.UI
                 _powerValue.style.color = colorIndex == 1 ? Theme.Warning : colorIndex == 2 ? Theme.Danger : colorIndex == 3 ? Theme.Success : Theme.Text;
             }
 
-            int subKey = workout && state.TargetW.HasValue ? 1000000 + state.TargetW.Value : (int)System.Math.Round(_ride.PowerShown / Mathf.Max(1f, AppSettings.RiderWeightKg) * 10);
+            int subKey = workout && state.TargetW.HasValue ? 1000000 + state.TargetW.Value : silent ? -1 : (int)System.Math.Round(_ride.PowerShown / Mathf.Max(1f, AppSettings.RiderWeightKg) * 10);
             if (_powerSubKey != subKey)
             {
                 _powerSubKey = subKey;
-                _powerSub.text = subKey >= 1000000 ? $"{L.Get("target")} {state.TargetW} W" : $"{subKey / 10.0:0.0} W/kg";
+                _powerSub.text = subKey >= 1000000 ? $"{L.Get("target")} {state.TargetW} W" : silent ? "– W/kg" : $"{subKey / 10.0:0.0} W/kg";
             }
         }
 
@@ -858,6 +859,7 @@ namespace FreeVelo.UI
             Show(_brakeChip, _ride.IsBraking);
 
             string warning = _ble.Hub.TrainerAddress == null ? L.Get("no_trainer")
+                : _ride.IsTrainerSilent ? L.Get(_ride.IsAutoPaused ? "paused_silent" : "trainer_silent")
                 : _ride.IsAutoPaused ? L.Get("paused_pedal")
                 : _ble.Hub.LowCadenceProtectionActive ? L.Get("low_cadence")
                 : _ble.Hub.ErgSpeedTooHigh ? (_ble.Hub.ErgMaxSpeedKmh is double max && max >= 5

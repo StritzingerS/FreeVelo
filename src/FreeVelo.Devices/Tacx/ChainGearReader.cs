@@ -6,9 +6,9 @@ namespace FreeVelo.Devices.Tacx
 {
     /// <summary>
     /// Finds the gear the chain is in from single readings of the trainer (wheel ÷ crank turns, about one a second). Most
-    /// of them are within 2 %, but the Neo's cadence can be a steady 8 % off for 40 s, or half or a third of the real value.
-    /// So a gear counts when most of the recent readings agree on it, and a known gear is only given up quickly for one
-    /// that such an error cannot explain.
+    /// of them are within 2 %, but the Neo's cadence can be a steady 8 % off for 40 s, 12 % for 12 s, or half or a third of
+    /// the real value. So a gear counts when most of the recent readings agree on it, and a known gear is given up the
+    /// quicker the less such an error can explain the change.
     /// </summary>
     public sealed class ChainGearReader
     {
@@ -19,18 +19,26 @@ namespace FreeVelo.Devices.Tacx
         private const double Majority = 0.7;
 
         /// <summary>
-        /// Gears easier or harder by at least this share (and less than the last one) are another cog, no misread: a few
-        /// readings are enough. Steady errors were up to 9 % in both directions, for soft pedalling a bit more upwards.
+        /// Gears easier or harder by at least this share (and less than the last one) are another cog, no misread, when
+        /// <see cref="Few"/> readings show it. Steady errors were up to 9 % in both directions, for soft pedalling a bit more
+        /// upwards.
         /// </summary>
         private const double EasierFrom = 0.1, HarderFrom = 0.13, ClearChangeTo = 0.5;
 
-        private const int Few = 25, Many = 120;
+        /// <summary>
+        /// From here on <see cref="Quick"/> readings are enough: the steady errors that were bigger lasted 7 s at most. The
+        /// cogs of a mountain bike cassette are nearly all that far apart.
+        /// </summary>
+        private const double ClearlyEasierFrom = 0.12, ClearlyHarderFrom = 0.14;
+
+        private const int Quick = 13, Few = 25, Many = 120;
 
         /// <summary>Readings of the known gear that are averaged at most.</summary>
         private const int MaxKept = 500;
 
         private readonly List<double> _recent = new List<double>();
         private readonly List<double> _ofThisGear = new List<double>();
+        private bool _mayBeHarder;
 
         /// <summary>Chainring ÷ cog, null while not known.</summary>
         public double? Gear { get; private set; }
@@ -51,15 +59,14 @@ namespace FreeVelo.Devices.Tacx
         }
 
         /// <summary>
-        /// Feeds a reading; returns true if the gear became known or changed. <paramref name="atLeast"/>: the reading is only a
-        /// lower limit for the gear – if it is above the known one, that is certainly too low and given up quickly.
+        /// Feeds a reading; returns true if the gear became known or changed. <paramref name="atLeast"/>: the trainer did all it
+        /// was told, so the gear may be harder still – the next readings that say so are believed quickly.
         /// </summary>
         public bool Add(double ratio, bool atLeast = false)
         {
             if (ratio < 0.4 || ratio > 8) return false;
             Keep(_recent, ratio, Many);
-            double? few = Agreed(Few);
-            if (!Gear.HasValue) return few.HasValue && Set(few.Value);
+            if (!Gear.HasValue) return Agreed(Few) is double first && Set(first, atLeast);
 
             double known = Gear.Value;
             if (IsSame(ratio, known))
@@ -68,23 +75,32 @@ namespace FreeVelo.Devices.Tacx
                 if (_ofThisGear.Count < Few) return false;
                 bool isNew = !IsMeasured;
                 IsMeasured = true;
+                _mayBeHarder = atLeast;
                 Gear = Median(_ofThisGear);
                 return isNew;
             }
 
-            if (few.HasValue && !IsSame(few.Value, known))
-            {
-                double change = (few.Value / known) - 1;
-                if (change < 0 ? change < -EasierFrom && change > -ClearChangeTo : atLeast || (change > HarderFrom && change < ClearChangeTo)) return Set(few.Value);
-            }
-
-            return Agreed(Many) is double sure && !IsSame(sure, known) && Set(sure);
+            double? other = AnotherCog(Quick, ClearlyEasierFrom, _mayBeHarder ? SameGear : ClearlyHarderFrom) ?? AnotherCog(Few, EasierFrom, HarderFrom);
+            if (other.HasValue) return Set(other.Value, atLeast);
+            return Agreed(Many) is double sure && !IsSame(sure, known) && Set(sure, atLeast);
         }
 
-        private bool Set(double gear)
+        /// <summary>The gear that the last readings agree on, if it is this much easier or harder than the known one.</summary>
+        private double? AnotherCog(int readings, double easierFrom, double harderFrom)
         {
+            if (!(Agreed(readings) is double gear)) return null;
+            double change = (gear / Gear!.Value) - 1;
+            bool isClear = change < 0 ? change < -easierFrom && change > -ClearChangeTo : change > harderFrom && change < ClearChangeTo;
+            return isClear ? gear : (double?)null;
+        }
+
+        private bool Set(double gear, bool atLeast)
+        {
+            // Readings of the former gear say nothing any more; the next odd one would bring it back.
+            _recent.RemoveAll(r => !IsSame(r, gear));
             _ofThisGear.Clear();
-            _ofThisGear.AddRange(_recent.Where(r => IsSame(r, gear)));
+            _ofThisGear.AddRange(_recent);
+            _mayBeHarder = atLeast;
             Gear = gear;
             IsMeasured = true;
             return true;

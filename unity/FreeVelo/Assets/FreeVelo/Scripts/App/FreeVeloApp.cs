@@ -343,11 +343,11 @@ namespace FreeVelo.App
             int frameRate = riding && AppSettings.Quality == GraphicsQuality.High && GraphicsQuality.ThermalStep < 2 ? 60 : 30;
             if (Application.targetFrameRate != frameRate) Application.targetFrameRate = frameRate;
             // Braking for a bend: the rider stops pedalling and freewheels.
-            float cadence = bench ? Benchmark.CadenceRpm : riding && !_ride.IsBraking ? (float)(_ble.Hub.Live.CadenceRpm ?? 0) : 0;
+            float cadence = bench ? Benchmark.CadenceRpm : riding && !_ride.IsBraking ? (float)_ride.CadenceRpm : 0;
             float speed = riding ? (float)speedMps : 0f; // wheels stand still outside a ride (menus, summary)
             float ahead = riding ? (float)route.CurvatureAt(distance + 12) : 0f; // the head looks into bends
             // Out of the saddle on steep climbs and in sprints: power relative to the rider's FTP.
-            float intensity = bench ? Benchmark.Intensity : riding && AppSettings.FtpW > 0 ? (_ble.Hub.Live.PowerW ?? 0) / (float)AppSettings.FtpW : 0f;
+            float intensity = bench ? Benchmark.Intensity : riding && AppSettings.FtpW > 0 ? (float)_ride.PowerW / AppSettings.FtpW : 0f;
             _avatar.Animate(speed, cadence, dt, ahead, riding ? (float)sample.GradePercent : 0f, intensity);
 
             Vector3 target;
