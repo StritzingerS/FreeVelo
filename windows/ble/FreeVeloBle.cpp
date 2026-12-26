@@ -81,9 +81,6 @@ namespace
         L"00002a19-0000-1000-8000-00805f9b34fb", // battery level
     };
 
-    const wchar_t* const FitnessMachineService = L"00001826-0000-1000-8000-00805f9b34fb";
-    const wchar_t* const TacxFecService = L"6e40fec1-b5a3-f393-e0a9-e50e24dcca9e";
-
     constexpr auto OpTimeout = std::chrono::seconds(5);
     constexpr auto ConnectTimeout = std::chrono::seconds(20);
     constexpr int ReconnectBaseDelayMs = 2000;
@@ -299,6 +296,7 @@ namespace
         std::map<guid, GattCharacteristic, GuidLess> _characteristics;
         std::vector<std::pair<GattCharacteristic, event_token>> _subscriptions;
         event_token _statusToken{};
+        event_token _linkToken{};
         std::atomic<bool> _ready{false};
         std::atomic<bool> _setUpPending{false};
         std::atomic<bool> _dropped{false}; // the link went down since the current set-up began
@@ -410,6 +408,13 @@ namespace
                 if (auto self = weak.lock()) self->OnStatusChanged(sender.ConnectionStatus());
             });
 
+            if (Metadata::ApiInformation::IsEventPresent(L"Windows.Devices.Bluetooth.BluetoothLEDevice", L"ConnectionParametersChanged"))
+            {
+                _linkToken = _device.ConnectionParametersChanged([weak](const BluetoothLEDevice& sender, const IInspectable&) {
+                    if (auto self = weak.lock()) self->LogLinkParameters(sender);
+                });
+            }
+
             // Keeps the link up and lets Windows reconnect on its own after a drop.
             try
             {
@@ -468,14 +473,12 @@ namespace
 
             std::wstring servicesCsv;
             std::wstring layout = L"GATT:";
-            bool trainer = false;
             for (const auto& service : servicesResult.Services())
             {
                 _services.push_back(service);
                 std::wstring uuid = GuidText(service.Uuid());
                 if (!servicesCsv.empty()) servicesCsv += L",";
                 servicesCsv += uuid;
-                if (uuid == FitnessMachineService || uuid == TacxFecService) trainer = true;
                 layout += L" [" + uuid + L"]";
 
                 auto charsOp = service.GetCharacteristicsAsync(BluetoothCacheMode::Uncached);
@@ -499,7 +502,7 @@ namespace
                 return false;
             }
 
-            if (trainer) RequestFastLink();
+            LogLinkParameters(_device);
 
             for (const wchar_t* text : SubscribeOrder)
             {
@@ -608,28 +611,30 @@ namespace
             }
         }
 
-        /// Windows 11: ask for a short connection interval for trainers (like Android's CONNECTION_PRIORITY_HIGH).
-        void RequestFastLink()
+        /// What Windows and the device agreed on, for the log (Windows 11, like onConnectionUpdated on Android): interval in
+        /// units of 1.25 ms, supervision timeout in units of 10 ms.
+        ///
+        /// Nothing is asked for, unlike on Android. With Windows held to the short interval (ThroughputOptimized) a Tacx
+        /// Neo 2 hung up every 95 s for a whole ride (26 Dec 2026), while the heart rate strap, for which nothing was asked,
+        /// stayed connected. 95 s is 5 + 3 x 30 s: how long a device with Nordic's usual settings asks for an interval of
+        /// its own before it gives up and disconnects.
+        void LogLinkParameters(const BluetoothLEDevice& device)
         {
             try
             {
-                if (!Metadata::ApiInformation::IsMethodPresent(L"Windows.Devices.Bluetooth.BluetoothLEDevice", L"RequestPreferredConnectionParameters"))
-                {
-                    return;
-                }
-
-                auto request = _device.RequestPreferredConnectionParameters(BluetoothLEPreferredConnectionParameters::ThroughputOptimized());
-                EmitLog(_text, L"Link: throughput optimized requested (status " + std::to_wstring(static_cast<int>(request.Status())) + L")");
-                // The request is kept while the object lives: hold it as long as the device.
-                _fastLink = request;
+                if (!Metadata::ApiInformation::IsMethodPresent(L"Windows.Devices.Bluetooth.BluetoothLEDevice", L"GetConnectionParameters")) return;
+                auto link = device.GetConnectionParameters();
+                if (!link) return;
+                wchar_t text[96];
+                swprintf_s(text, L"Link: connection interval %.2f ms, latency %u, timeout %u ms", link.ConnectionInterval() * 1.25,
+                           static_cast<unsigned>(link.ConnectionLatency()), static_cast<unsigned>(link.LinkTimeout()) * 10);
+                EmitLog(_text, text);
             }
-            catch (const hresult_error& e)
+            catch (...)
             {
-                EmitLog(_text, L"Link: no fast connection parameters: " + ErrorText(e));
+                // Only for the log.
             }
         }
-
-        BluetoothLEPreferredConnectionParametersRequest _fastLink{nullptr};
 
         void OnStatusChanged(BluetoothConnectionStatus status)
         {
@@ -697,7 +702,6 @@ namespace
             }
 
             _services.clear();
-            _fastLink = nullptr;
             if (_session)
             {
                 try
@@ -717,6 +721,7 @@ namespace
                 try
                 {
                     _device.ConnectionStatusChanged(_statusToken);
+                    if (_linkToken) _device.ConnectionParametersChanged(_linkToken);
                     _device.Close();
                 }
                 catch (...)
@@ -724,6 +729,7 @@ namespace
                 }
 
                 _device = nullptr;
+                _linkToken = {};
             }
         }
     };

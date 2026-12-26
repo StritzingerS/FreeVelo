@@ -1,7 +1,7 @@
 # FreeVelo for Windows (and a note on macOS)
 
-Status: **first Windows build, not yet tested with real devices.** The Unity app is the same as on Android; only
-the platform parts differ.
+Status: **first ride on 26 December 2026** (Tacx Neo 2, HRM-Pro, Zwift Click). It worked, but the trainer's link broke
+every 95 s, see [Bluetooth](#bluetooth). The Unity app is the same as on Android; only the platform parts differ.
 
 ## What is Windows-specific
 
@@ -41,8 +41,17 @@ moves the window). The list is also in Settings → App. Code: `HudRide.ReadRide
 The Windows plugin does what the Kotlin library does: scan without a filter (active scan, so the name in the
 scan response is seen), connect, discover services, subscribe in the same order (FTMS control point first), read
 feature / power range / battery, queue writes per device (write with response where the characteristic allows it),
-and reconnect after a lost link (`GattSession.MaintainConnection`, otherwise 2 s … 30 s). On Windows 11 it asks for
-throughput-optimized connection parameters for trainers (Android: `CONNECTION_PRIORITY_HIGH`).
+and reconnect after a lost link (`GattSession.MaintainConnection`, otherwise 2 s … 30 s).
+
+Unlike Android (`CONNECTION_PRIORITY_HIGH`), Windows is **not** asked for a short connection interval. In the first ride it
+was (`ThroughputOptimized`), and the Neo hung up 33 times in 53 minutes, every 95 s, each time for 2 to 3 s; the heart rate
+strap, for which nothing was asked, never did. 95 s = 5 + 3 × 30 s is how long a device with Nordic's usual settings asks
+for its own interval before it gives up. So most likely the Neo was refused its interval for as long as Windows was held
+to the short one. To be confirmed in the next ride: no `RECONNECTING` for the trainer in the byte log. On Windows 11 the
+log now also has what was agreed on (`Link: connection interval … ms, latency …, timeout … ms`).
+
+A Zwift Click falls asleep about 65 s after the last press and disconnects; the next press wakes it. Until then the log
+shows failed writes (the handshake, tried again and again). They are harmless.
 
 Needs **Windows 10 version 2004 or newer** (64-bit) and a Bluetooth 4.0+ adapter. Devices do **not** need to be
 paired in Windows settings; FreeVelo connects to them directly. If a device was paired with Windows earlier and
